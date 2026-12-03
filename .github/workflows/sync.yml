@@ -1,0 +1,23 @@
+# Every day, and by hand: each plugin follows its package's latest release tag.
+name: Sync
+on:
+  schedule: [{ cron: "17 6 * * *" }]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node scripts/sync.mjs
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Commit, if a plugin moved
+        run: |
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Plugins follow their packages' latest releases"
+          git push
