@@ -15,6 +15,11 @@ const newer = (a, b) => {
 let changed = false
 for (const plugin of market.plugins) {
   const res = await fetch(`https://api.github.com/repos/${plugin.source.repo}/tags?per_page=100`, { headers })
+  if (res.status === 404) {
+    // A package listed before its repository is public: it stays at its ref until the repository and the tag exist.
+    console.log(`${plugin.name}: ${plugin.source.repo} not found, left at ${plugin.source.ref}`)
+    continue
+  }
   if (!res.ok) throw new Error(`${plugin.source.repo}: ${res.status}`)
   let latest = null
   for (const { name } of await res.json()) {

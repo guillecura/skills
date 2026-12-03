@@ -1,6 +1,6 @@
 {
   "name": "whitebear",
-  "description": "Skills for coding agents from Whitebear's open source packages: push notifications, sign-in and Uruguay's exchange rates on your own backend.",
+  "description": "Skills for coding agents from Whitebear's open source packages: push notifications, sign-in and Uruguay's exchange rates on your own backend, and countries, currencies and flags for the web, Swift and Android.",
   "owner": { "name": "Whitebear", "url": "https://whitebear.io" },
   "plugins": [
     {
@@ -35,6 +35,17 @@
       "license": "MIT",
       "category": "development",
       "keywords": ["exchange-rates", "uruguay", "bcu", "currency", "self-hosted"]
+    },
+    {
+      "name": "locale-atlas",
+      "description": "Locale data by country and currency, for the web, Swift and Android: countries, currencies, names in ten languages, collections of countries and flags. Which import for each platform, names in the user's language, and limiting an app to the countries it serves.",
+      "source": { "source": "github", "repo": "guillecura/locale-atlas", "ref": "v0.1.0" },
+      "version": "0.1.0",
+      "homepage": "https://whitebear.io/en/oss/locale-atlas",
+      "repository": "https://github.com/guillecura/locale-atlas",
+      "license": "MIT",
+      "category": "development",
+      "keywords": ["countries", "currency", "flags", "iso-3166", "i18n"]
     }
   ]
 }

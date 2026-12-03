@@ -1,13 +1,15 @@
 # Whitebear skills
 
 Skills for coding agents, from [Whitebear](https://whitebear.io)'s open source packages. Each one teaches the agent its
-package: which import for where your server runs, the wizards, and the rules that keep keys out of the code.
+package: which import for where your code runs, the wizards for the backends, and the rules that keep keys out of the
+code.
 
 | Plugin | What the package does |
 | --- | --- |
 | [`direct-push`](https://whitebear.io/en/oss/direct-push) | Push notifications from your own backend, straight to APNs, FCM and Web Push. |
 | [`direct-auth`](https://whitebear.io/en/oss/direct-auth) | Sign-in from your own backend: Apple, Google, GitHub, email codes, passwords, passkeys and guests. |
 | [`exchange-rates-uy`](https://whitebear.io/en/oss/exchange-rates-uy) | Uruguay's exchange rates on your own backend: the BCU's official rate and the market's. |
+| [`locale-atlas`](https://whitebear.io/en/oss/locale-atlas) | Countries, currencies and flags for the web, Swift and Android: names in ten languages and collections of countries. |
 
 ## Claude Code
 
