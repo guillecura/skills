@@ -39,8 +39,8 @@
     {
       "name": "locale-atlas",
       "description": "Locale data by country and currency, for the web, Swift and Android: countries, currencies, names in ten languages, collections of countries and flags. Which import for each platform, names in the user's language, and limiting an app to the countries it serves.",
-      "source": { "source": "github", "repo": "guillecura/locale-atlas", "ref": "v0.1.0" },
-      "version": "0.1.0",
+      "source": { "source": "github", "repo": "guillecura/locale-atlas", "ref": "v1.0.0" },
+      "version": "1.0.0",
       "homepage": "https://whitebear.io/en/oss/locale-atlas",
       "repository": "https://github.com/guillecura/locale-atlas",
       "license": "MIT",
