@@ -1,51 +1,94 @@
 {
   "name": "whitebear",
   "description": "Skills for coding agents from Whitebear's open source packages: push notifications, sign-in and Uruguay's exchange rates on your own backend, and countries, currencies and flags for the web, Swift and Android.",
-  "owner": { "name": "Whitebear", "url": "https://whitebear.io" },
+  "owner": {
+    "name": "Whitebear",
+    "url": "https://whitebear.io"
+  },
   "plugins": [
     {
       "name": "direct-push",
       "description": "Push notifications from your own backend, straight to APNs, FCM and Web Push: which import for where the server runs, the wizards, and the rules that keep keys out of the code.",
-      "source": { "source": "github", "repo": "guillecura/direct-push", "ref": "v1.0.4" },
-      "version": "1.0.4",
+      "source": {
+        "source": "github",
+        "repo": "guillecura/direct-push",
+        "ref": "v1.0.5"
+      },
+      "version": "1.0.5",
       "homepage": "https://whitebear.io/en/oss/direct-push",
       "repository": "https://github.com/guillecura/direct-push",
       "license": "MIT",
       "category": "development",
-      "keywords": ["push-notifications", "apns", "fcm", "web-push", "self-hosted"]
+      "keywords": [
+        "push-notifications",
+        "apns",
+        "fcm",
+        "web-push",
+        "self-hosted"
+      ]
     },
     {
       "name": "direct-auth",
       "description": "Sign-in from your own backend: Apple, Google, GitHub, email codes, passwords, passkeys and guests. Where the server runs, the wizards, moving users from another service, and the rules that keep keys out of the code.",
-      "source": { "source": "github", "repo": "guillecura/direct-auth", "ref": "v0.1.1" },
+      "source": {
+        "source": "github",
+        "repo": "guillecura/direct-auth",
+        "ref": "v0.1.1"
+      },
       "version": "0.1.1",
       "homepage": "https://whitebear.io/en/oss/direct-auth",
       "repository": "https://github.com/guillecura/direct-auth",
       "license": "MIT",
       "category": "development",
-      "keywords": ["auth", "sign-in-with-apple", "passkeys", "oidc", "self-hosted"]
+      "keywords": [
+        "auth",
+        "sign-in-with-apple",
+        "passkeys",
+        "oidc",
+        "self-hosted"
+      ]
     },
     {
       "name": "exchange-rates-uy",
       "description": "Uruguay's exchange rates on your own backend: the BCU's official rate and the market's. A server or a client alone, which import for where it runs, and the rules on tokens and the market's credit.",
-      "source": { "source": "github", "repo": "guillecura/exchange-rates-uy", "ref": "v2.2.0" },
-      "version": "2.2.0",
+      "source": {
+        "source": "github",
+        "repo": "guillecura/exchange-rates-uy",
+        "ref": "v2.3.2"
+      },
+      "version": "2.3.2",
       "homepage": "https://whitebear.io/en/oss/exchange-rates-uy",
       "repository": "https://github.com/guillecura/exchange-rates-uy",
       "license": "MIT",
       "category": "development",
-      "keywords": ["exchange-rates", "uruguay", "bcu", "currency", "self-hosted"]
+      "keywords": [
+        "exchange-rates",
+        "uruguay",
+        "bcu",
+        "currency",
+        "self-hosted"
+      ]
     },
     {
       "name": "locale-atlas",
       "description": "Locale data by country and currency, for the web, Swift and Android: countries, currencies, names in ten languages, collections of countries and flags. Which import for each platform, names in the user's language, and limiting an app to the countries it serves.",
-      "source": { "source": "github", "repo": "guillecura/locale-atlas", "ref": "v1.0.0" },
-      "version": "1.0.0",
+      "source": {
+        "source": "github",
+        "repo": "guillecura/locale-atlas",
+        "ref": "v1.1.0"
+      },
+      "version": "1.1.0",
       "homepage": "https://whitebear.io/en/oss/locale-atlas",
       "repository": "https://github.com/guillecura/locale-atlas",
       "license": "MIT",
       "category": "development",
-      "keywords": ["countries", "currency", "flags", "iso-3166", "i18n"]
+      "keywords": [
+        "countries",
+        "currency",
+        "flags",
+        "iso-3166",
+        "i18n"
+      ]
     }
   ]
 }
