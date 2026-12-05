@@ -54,9 +54,9 @@
       "source": {
         "source": "github",
         "repo": "guillecura/exchange-rates-uy",
-        "ref": "v2.3.2"
+        "ref": "v2.5.0"
       },
-      "version": "2.3.2",
+      "version": "2.5.0",
       "homepage": "https://whitebear.io/en/oss/exchange-rates-uy",
       "repository": "https://github.com/guillecura/exchange-rates-uy",
       "license": "MIT",
