@@ -12,9 +12,9 @@
       "source": {
         "source": "github",
         "repo": "guillecura/direct-push",
-        "ref": "v1.0.5"
+        "ref": "v1.0.6"
       },
-      "version": "1.0.5",
+      "version": "1.0.6",
       "homepage": "https://whitebear.io/en/oss/direct-push",
       "repository": "https://github.com/guillecura/direct-push",
       "license": "MIT",
@@ -33,9 +33,9 @@
       "source": {
         "source": "github",
         "repo": "guillecura/direct-auth",
-        "ref": "v0.1.1"
+        "ref": "v0.1.2"
       },
-      "version": "0.1.1",
+      "version": "0.1.2",
       "homepage": "https://whitebear.io/en/oss/direct-auth",
       "repository": "https://github.com/guillecura/direct-auth",
       "license": "MIT",
