@@ -2,7 +2,7 @@
 // Its functions wait for the network: call them off the main thread.
 //
 //     val maps = Maps(context, key = "dm_live_your_key")
-//     val found = maps.addresses("Terminal Tres Cruces", near = here)
+//     val found = maps.addresses("Terminal Tres Cruces", near = here).results
 //     val way = maps.route(from = here, to = found[0].place, heading = location.bearing)
 //     val next = way.next(here)
 import android.content.Context
@@ -20,7 +20,7 @@ class Maps(context: Context, private val key: String) {
     /** The address that came with your key, and the region. */
     var base = "https://maps.whitebear.io/v1/uy"
 
-    /** Your app's package name, one of the ones your key takes. */
+    /** Your app's package name: how it's told on your key's list. */
     private val app = context.packageName
 
     data class Place(val lat: Double, val lon: Double)
@@ -30,7 +30,10 @@ class Maps(context: Context, private val key: String) {
 
     data class Found(val kind: String, val text: String, val town: String, val place: Place, val exact: Boolean)
 
+    /** Whose something is: its text, linked to its url, wherever what came with it is seen. */
     data class Credit(val text: String, val url: String)
+
+    data class Search(val results: List<Found>, val credits: List<Credit>)
 
     /** Something on the road. What its kind doesn't have is null. */
     data class Item(
@@ -41,23 +44,35 @@ class Maps(context: Context, private val key: String) {
     /** One source's items, and the credit to show with them. */
     data class Listed(val credit: Credit, val items: List<Item>)
 
+    /** What somebody on the road says there is. [confirmed], somebody else said so too; [waiting], nobody else sees it yet; [gone], it has ended. */
+    data class Report(
+        val id: String, val kind: String, val place: Place, val seen: String, val until: String?, val confirmed: Boolean, val waiting: Boolean, val gone: Boolean, val meters: Double?,
+    )
+
     data class Lane(val arrows: List<String>, val take: Boolean)
 
     data class Step(
         val at: Int, val turn: String, val text: String, val street: String?, val meters: Double, val seconds: Double, val exit: Int?, val lanes: List<Lane>,
     )
 
-    /** The next turn from a place, how many meters to it, and how far the place is from the way. */
-    data class Next(val step: Step?, val meters: Double, val off: Double)
+    /** The next turn and how many meters to it, how far the car is from the way, and how far along it. */
+    data class Next(val step: Step?, val meters: Double, val off: Double, val at: Double)
 
-    data class Route(val meters: Double, val seconds: Double, val points: List<Place>, val steps: List<Step>, val lists: List<Listed>) {
-        /** When [Next.off] stays over some 40 m for a few seconds, ask for another route. */
-        fun next(here: Place): Next {
+    /** [credits], whose the way is; each of its lists has its own besides. */
+    data class Route(val meters: Double, val seconds: Double, val points: List<Place>, val steps: List<Step>, val lists: List<Listed>, val credits: List<Credit>) {
+        /**
+         * When [Next.off] stays over some 40 m for a few seconds, ask for another route. [last] is the [Next.at] it answered before.
+         * A camera of [lists] is ahead by its meters less [Next.at].
+         */
+        fun next(here: Place, last: Double = 0.0): Next {
             val k = 111_320.0
             val c = cos(here.lat * PI / 180)
             val along = DoubleArray(points.size)
             var off = Double.MAX_VALUE
             var at = 0.0
+            var nearOff = Double.MAX_VALUE
+            var nearAt = 0.0
+            var cost = Double.MAX_VALUE
             for (i in 1 until points.size) {
                 val a = points[i - 1]
                 val b = points[i]
@@ -68,24 +83,38 @@ class Maps(context: Context, private val key: String) {
                 val long = hypot(dx, dy)
                 val t = if (long > 0) (-(ax * dx + ay * dy) / (long * long)).coerceIn(0.0, 1.0) else 0.0
                 val d = hypot(ax + t * dx, ay + t * dy)
+                val spot = along[i - 1] + t * long
                 along[i] = along[i - 1] + long
                 if (d < off) {
                     off = d
-                    at = along[i - 1] + t * long
+                    at = spot
+                }
+                // A street the way goes by twice: what's just ahead of where it was, and not behind.
+                val now = d + maxOf(0.0, last - spot)
+                if (spot < last + 500 && now < cost) {
+                    cost = now
+                    nearOff = d
+                    nearAt = spot
                 }
             }
+            if (nearOff < 40) {
+                off = nearOff
+                at = nearAt
+            }
             val step = steps.firstOrNull { along[it.at] > at + 5 }
-            return Next(step, step?.let { along[it.at] - at } ?: 0.0, off)
+            return Next(step, step?.let { along[it.at] - at } ?: 0.0, off, at)
         }
     }
 
     // Asking
 
-    fun addresses(text: String, near: Place? = null): List<Found> {
+    fun addresses(text: String, near: Place? = null): Search {
         val place = near?.let { "&near=${it.lat},${it.lon}" }.orEmpty()
-        return ask("addresses?q=${URLEncoder.encode(text, "UTF-8")}$place").getJSONArray("results").map {
-            Found(it.getString("kind"), it.getString("text"), it.getString("town"), it.place(), it.getBoolean("exact"))
-        }
+        val said = ask("addresses?q=${URLEncoder.encode(text, "UTF-8")}$place")
+        return Search(
+            said.getJSONArray("results").map { Found(it.getString("kind"), it.getString("text"), it.getString("town"), it.place(), it.getBoolean("exact")) },
+            credits(said),
+        )
     }
 
     fun around(place: Place, meters: Int = 5_000, kinds: String = "radar,toll,closed,works"): List<Listed> =
@@ -97,16 +126,31 @@ class Maps(context: Context, private val key: String) {
             .put("from", JSONObject().put("lat", from.lat).put("lon", from.lon).apply { if (heading != null) put("heading", heading.toDouble()) })
             .put("to", JSONObject().put("lat", to.lat).put("lon", to.lon))
             .put("language", Locale.getDefault().toLanguageTag())
-        val way = ask("route", question).getJSONArray("routes").getJSONObject(0)
+        val said = ask("route", question)
+        val way = said.getJSONArray("routes").getJSONObject(0)
         return Route(
             way.getDouble("meters"), way.getDouble("seconds"), points(way.getString("line")),
             way.getJSONArray("steps").map { s ->
                 val lanes = s.optJSONArray("lanes")?.map { l -> Lane(l.getJSONArray("arrows").let { a -> List(a.length()) { a.getString(it) } }, l.getBoolean("take")) }
                 Step(s.getInt("at"), s.getString("turn"), s.getString("text"), s.text("street"), s.getDouble("meters"), s.getDouble("seconds"), s.whole("exit"), lanes.orEmpty())
             },
-            lists(way),
+            lists(way), credits(said),
         )
     }
+
+    /** What people say there is around a place. Ask every minute or two. */
+    fun reports(near: Place, meters: Int = 5_000): List<Report> =
+        ask("reports?at=${near.lat},${near.lon}&radius=$meters").getJSONArray("reports").map { report(it) }
+
+    /**
+     * Reports something: put what comes back in your list yourself. [once] is this touch's own, a random UUID: when no answer comes, send it all
+     * again with the same one and the same place.
+     */
+    fun report(kind: String, at: Place, once: String): Report =
+        report(ask("reports", JSONObject().put("kind", kind).put("at", JSONObject().put("lat", at.lat).put("lon", at.lon)).put("once", once)).getJSONObject("report"))
+
+    /** Whether one is still there, by whoever has just gone by it. */
+    fun still(report: String, there: Boolean): Report = report(ask("reports", JSONObject().put("report", report).put("there", there)).getJSONObject("report"))
 
     private fun ask(path: String, body: JSONObject? = null): JSONObject {
         val connection = URL("$base/$path").openConnection() as HttpURLConnection
@@ -120,7 +164,7 @@ class Maps(context: Context, private val key: String) {
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
             }
-            val good = connection.responseCode == 200
+            val good = connection.responseCode in 200..299
             val said = JSONObject((if (good) connection.inputStream else connection.errorStream).bufferedReader().use { it.readText() })
             if (!good) throw Refusal(said.getString("error"), said.getString("message"), said.text("field"))
             return said
@@ -131,10 +175,18 @@ class Maps(context: Context, private val key: String) {
 
     // Reading
 
+    private fun JSONObject.credit() = Credit(getString("text"), getString("url"))
+
+    private fun credits(answer: JSONObject): List<Credit> = answer.getJSONArray("credits").map { it.credit() }
+
+    private fun report(r: JSONObject) = Report(
+        r.getString("id"), r.getString("kind"), r.place(), r.getString("seen"), r.text("until"), r.getBoolean("confirmed"), r.optBoolean("waiting"), r.optBoolean("gone"),
+        r.optDouble("meters").takeUnless { it.isNaN() },
+    )
+
     private fun lists(answer: JSONObject): List<Listed> = answer.getJSONArray("lists").map { l ->
-        val credit = l.getJSONObject("credit")
         Listed(
-            Credit(credit.getString("text"), credit.getString("url")),
+            l.getJSONObject("credit").credit(),
             l.getJSONArray("items").map { i ->
                 Item(
                     i.getString("id"), i.getString("kind"), i.place(), i.optDouble("meters").takeUnless { it.isNaN() }, i.text("name"), i.text("street"),

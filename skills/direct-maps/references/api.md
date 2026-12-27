@@ -1,6 +1,6 @@
 # direct-maps
 
-**Navigation for your app or your site, with a key.** Routes with their turns, lanes and speed limits; addresses down to the door; speed cameras, tolls and stations; and the streets that are closed right now, so that a route goes around them. One HTTP API, JSON in and out, from a browser, a phone or a server. Uruguay today.
+**Navigation for your app or your site, with a key.** Routes with their turns, lanes and speed limits; addresses down to the door; speed cameras, tolls and stations; the streets that are closed right now, so that a route goes around them; and what people report on the road. One HTTP API, JSON in and out, from a browser, a phone or a server. Uruguay today.
 
 ```sh
 curl -G https://maps.whitebear.io/v1/uy/addresses -H "Authorization: Bearer $KEY" \
@@ -16,16 +16,18 @@ curl https://maps.whitebear.io/v1/uy/route -H "Authorization: Bearer $KEY" -H "C
 | --- | --- |
 | Your app or your site, and its users | The way between two places, and what each turn says, in four languages |
 | The map's look: any library, any style | Addresses, corners, towns and places by what's typed |
-| The voice, the screens, the alerts | What's on the road: cameras, tolls, works, closed streets, stations |
+| The voice, the screens, the alerts | What's on the road: cameras, tolls, works, closed streets, stations; and what people report there |
 
 ## Contents
 
-- [Getting started](#getting-started): [your keys](#your-keys), [a key in a page](#a-key-in-a-page), [passes](#passes), [a page that works](#a-page-that-works), [how things are said](#how-things-are-said)
+- [Getting started](#getting-started): [your keys](#your-keys), [who uses them](#who-uses-them), [a key in a page](#a-key-in-a-page), [passes](#passes), [with your agent](#with-your-agent), [a page that works](#a-page-that-works), [how things are said](#how-things-are-said)
 - [Addresses](#addresses)
 - [A route](#a-route): [its turns](#its-turns), [following it](#following-it)
 - [What's around](#whats-around)
 - [What's on the way](#whats-on-the-way)
 - [What's on the road](#whats-on-the-road): each kind and its fields
+- [What people report](#what-people-report): [seeing it](#seeing-it), [reporting](#reporting)
+- [The traffic](#the-traffic)
 - [A street](#a-street)
 - [A region](#a-region)
 - [Without a key](#without-a-key)
@@ -40,12 +42,12 @@ curl https://maps.whitebear.io/v1/uy/route -H "Authorization: Bearer $KEY" -H "C
 
 ### Your keys
 
-Get them at [uymap.app/get-map-data](https://uymap.app/get-map-data): two, each shown once, when it's made. From then on they're yours to look after in [your panel](https://maps.whitebear.io/dashboard): what they've used, where they may be used from, and another one in the place of either.
+Get them at [uymap.app/get-map-data](https://uymap.app/get-map-data): two, each shown once, when it's made. From then on they're yours to look after in [your panel](https://maps.whitebear.io/dashboard): what they've used, who uses them, and another one in the place of either.
 
 | | For | Its limits |
 | --- | --- | --- |
 | `dm_live_…` | What your users use | [Your plan's](#limits) |
-| `dm_test_…` | Building. In a browser it only works from `localhost` | 60 calls a minute and 1,000 a day, and none of them counts in your plan |
+| `dm_test_…` | Building. In a browser it only works from `localhost`, or `127.0.0.1` | 60 calls a minute and 1,000 a day, and none of them counts in your plan |
 
 A key goes in a header with every question, never in the address:
 
@@ -53,25 +55,31 @@ A key goes in a header with every question, never in the address:
 Authorization: Bearer dm_live_your_key
 ```
 
-The live one is for one of three places, which you say in your panel:
-
-| Used from | You say there | And each question carries |
-| --- | --- | --- |
-| Your server | Nothing, as it is at first | Nothing else. It doesn't work from a browser |
-| A site | Its addresses: `https://app.example.com` | The browser's own `Origin` |
-| An app | Its bundle or package id: `com.example.app` | `X-App-Id: com.example.app` |
-
 If a key is lost, or somebody saw it, make another in your panel. The new one works from that moment; the old one stops then, with the passes it made, or goes on for seven days if you have an app to update.
+
+### Who uses them
+
+Whoever uses your live key gets in by itself, stays on the list in your panel, and we write to you. Take one out and it's refused from then on (403, `origin`), until you let it in again there.
+
+| | Told by | On your list |
+| --- | --- | --- |
+| A site | The browser's own `Origin`, always `https` | `app.example.com`, with its `www.` or without it |
+| An app | `X-App-Id: com.example.app`, its bundle or package id, in each question | `com.example.app` |
+| A server | Its address | `203.0.113.7`; or its network, when it changes address all the time |
+
+- **Send `X-App-Id` from your app.** Without it nobody knows it's yours: it's on the list as the networks of the people who use it.
+- There's room for 20. You may write them there yourself too, and give each a name.
+- Each one says whether it still comes with a key from before: which of your apps is left to update.
 
 ### A key in a page
 
-A key inside a page or an app is there for whoever looks. Its addresses and its ids keep another site from using it, because browsers don't let a page lie about where it is. They don't stop a program written on purpose, which can say it's any page. What it finds is small: each network has its own minute and a tenth of the day's places and ground, the key has a total, and you can change it the moment you see it. If that isn't enough for you, use passes.
+A key inside a page or an app is there for whoever looks. If another site uses it you hear of it, and it's out with a touch: browsers don't let a page lie about where it is. A program written on purpose can say it's any of yours. What it finds is small: each network has its own minute and a tenth of the day's places and ground, the key has a total, and you can change it the moment you see it. If that isn't enough for you, use passes.
 
 ### Passes
 
 A pass is a key for a few minutes, that your server gets for each of your users. The key never leaves your server; what's in the page ends by itself.
 
-`POST /v1/{region}/pass`, from your server and with its key:
+`POST /v1/{region}/pass`, from your server and with your key:
 
 ```json
 { "origin": "https://app.example.com", "minutes": 15, "rate": 60 }
@@ -86,13 +94,23 @@ A pass is a key for a few minutes, that your server gets for each of your users.
 | `origin`, `app` | The page or the app that may use it. Say one: without it, whoever has the pass may |
 | `minutes` | 1 to 60; 15 unless you say |
 | `rate` | Its calls a minute, 1 to 300; 60 unless you say |
-| `kinds` | Only some questions: `["route", "near"]`. All unless you say |
+| `kinds` | Only some questions: some of `addresses`, `route`, `near`, `along`, `street`, `reports`, `traffic`. All unless you say |
 
-The page uses it as a key, `Authorization: Bearer dm_pass_…`, and asks your server for another when it ends (401, `pass`). What it asks counts in your plan. A key that stops takes its passes with it.
+The page uses it as a key, `Authorization: Bearer dm_pass_…`, and asks your server for another when it ends (401, `pass`). What it asks counts in your plan, and so does asking for it. A key that stops takes its passes with it.
+
+### With your agent
+
+If an agent writes your code, this gives it what it needs to know, with this document and the examples:
+
+```sh
+npx skills add guillecura/skills
+```
+
+Give it your test key in `DIRECT_MAPS_KEY`, in the environment and not in the chat.
 
 ### A page that works
 
-[`examples/web.html`](examples/web.html) is a whole navigation page in one file, written with nothing but this document: two addresses, the way between them, its turns, the cameras, the works, and the closed streets in red and white. Paste your test key in it and serve it:
+[`examples/web.html`](examples/web.html) is a whole navigation page in one file, written with nothing but this document: two addresses, the way between them, its turns, the cameras, the works, and the closed streets in red and white; and, driving, the next turn, the cameras ahead and another way when the car leaves it. Paste your test key in it and serve it:
 
 ```sh
 npx serve -l 3000 .
@@ -149,12 +167,12 @@ It finds a door (`Bulevar Artigas 1825`), a corner (`Canelones y Ejido`), a kilo
 
 | Field | |
 | --- | --- |
-| `from`, `to` | The two places. `from.heading`, the way the car points, keeps the route from starting with a U-turn |
+| `from`, `to` | The two places. `from.heading`, the way the car points, keeps the route from starting with a U-turn. Leave it out when it isn't known, as when the car is still |
 | `via` | Up to 8 places to go by, in order. The whole trip is 1,500 km at most, in straight lines; on foot, 50 |
 | `mode` | `car`, or `foot`. `car` unless you say |
 | `avoid` | A list: `closed`, the streets closed at that moment, and `tolls`. `["closed"]` unless you say |
 | `alternatives` | 0, 1 or 2 other ways, when there are |
-| `language` | `es`, `en`, `pt` or `de`; `es-UY` will do. The region's own unless you say |
+| `language` | `es`, `en`, `pt` or `de`; `es-UY` will do. The region's own unless you say, and for any other |
 | `when` | The moment of the trip, for the streets that will be closed then. Now unless you say |
 
 ```json
@@ -196,25 +214,34 @@ The best route comes first. When no way is left without a closed street, because
 Nothing else is asked while the car follows the way: the line and its steps are all it takes. The next turn is the first step past the car:
 
 ```js
-/** How far to the next turn: `points`, the route's line decoded; `here`, { lat, lon }. */
-function next(route, points, here) {
+/**
+ * Where the car is on the way: `points`, the route's line decoded; `here`, { lat, lon }; `last`, the `at` it answered before. `at`, how far
+ * along; `off`, how far from it; and the next turn, with the meters to it.
+ */
+function next(route, points, here, last = 0) {
   const k = 111320, c = Math.cos((here.lat * Math.PI) / 180);
   const along = [0];
-  let best = { off: Infinity };
+  let best = { off: Infinity }, near = best;
   for (let i = 1; i < points.length; i++) {
     const [ax, ay] = [(points[i - 1][0] - here.lon) * k * c, (points[i - 1][1] - here.lat) * k];
     const [dx, dy] = [(points[i][0] - points[i - 1][0]) * k * c, (points[i][1] - points[i - 1][1]) * k];
     const long = Math.hypot(dx, dy), t = long ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / long ** 2)) : 0;
-    const off = Math.hypot(ax + t * dx, ay + t * dy);
+    const off = Math.hypot(ax + t * dx, ay + t * dy), at = along[i - 1] + t * long;
     along.push(along[i - 1] + long);
-    if (off < best.off) best = { off, at: along[i - 1] + t * long };
+    if (off < best.off) best = { off, at };
+    // A street the way goes by twice: what's just ahead of where it was, and not behind.
+    const cost = off + Math.max(0, last - at);
+    if (at < last + 500 && !(cost >= near.cost)) near = { off, at, cost };
   }
+  if (near.off < 40) best = near;
   const step = route.steps.find((s) => along[s.at] > best.at + 5);
-  return { off: best.off, step, meters: step && along[step.at] - best.at };
+  return { off: best.off, at: best.at, step, meters: step && along[step.at] - best.at };
 }
 ```
 
-When `off` stays over some 40 meters for a few seconds, the car left the way: ask for another from where it is, with its `heading`. Ask once and wait for the answer, however many positions come meanwhile.
+What's in the route's `lists` has its `meters` along the same line: a camera is 300 meters ahead when `item.meters - at` is under 300. Say each once, by its `id`.
+
+When `off` stays over some 40 meters for a few seconds, the car left the way: ask for another from where it is, with its `heading`. Ask once and wait for the answer, however many positions come meanwhile, and not again in half a minute: a car park may be over 40 meters from any street. It got there when the next step is `arrive` and less than some 25 meters away.
 
 ## What's around
 
@@ -243,7 +270,7 @@ When `off` stays over some 40 meters for a few seconds, the car left the way: as
 }
 ```
 
-There's a list for each source, the nearest first, 250 items at most, and with it [the credit to show](#credits-you-show). Two lists may have the same camera, each as its source knows it: of two within 75 meters, show one.
+There's a list for each source, the nearest first, 250 items at most, and with it [the credit to show](#credits-you-show). Two lists may have the same camera, each as its source knows it: of two within 75 meters, show one, the one that says its `limit`. Which way a camera looks isn't said: on a road of two ways it comes in both.
 
 Ask when the map stops moving, or as the car goes, every few kilometers: an answer is good for five minutes, and it says so in `Cache-Control`.
 
@@ -275,6 +302,118 @@ Every item has `id`, `kind`, `lat` and `lon`. Its `id` stays the same while it's
 A closed street's `when` has `days` (1 Monday to 7 Sunday) and `from` and `to`, in the region's time; `to` before `from` runs past midnight. Or `starts` and `ends`, two moments. Without `when`, it's closed while it's listed. `on` already says whether it's closed at the moment asked about.
 
 `hours` are written as [OpenStreetMap does](https://wiki.openstreetmap.org/wiki/Key:opening_hours): `Mo-Sa 07:00-22:00`, `24/7`.
+
+## What people report
+
+`GET /v1/{region}/reports` and `POST /v1/{region}/reports`
+
+What the people on the road say is there right now: a police check, an accident, a street that's closed. It's everybody's, whichever app they use: your users see what the others report, and the others what yours do. [What's around](#whats-around) doesn't have it, so ask for both.
+
+| `kind` | What it is | How long it lasts |
+| --- | --- | --- |
+| `mobileCamera` | A speed camera that comes and goes: in a car, on a tripod | 90 minutes |
+| `police` | A police check | 90 minutes |
+| `accident` | An accident | 90 minutes |
+| `hazard` | Something in the way | 6 hours |
+| `closure` | A closed street | 12 hours |
+| `works` | Works | 7 days |
+| `radar` | A fixed speed camera that the map doesn't have | It stays, once we've looked at it |
+| `toll` | A toll plaza that the map doesn't have | It stays, once we've looked at it |
+
+It lasts that long from the last time somebody said it's still there. While only one person has said so, half.
+
+### Seeing it
+
+`GET /v1/{region}/reports?at=-34.9058,-56.1913&radius=5000`
+
+| Query | |
+| --- | --- |
+| `at` | `lat,lon` |
+| `radius` | 1 to 25,000 meters; 2,000 unless you say |
+| `kinds` | Some of the ones above, with commas. All unless you say |
+
+```json
+{
+  "reports": [
+    { "id": "kT4mPz81QbXa", "kind": "police", "lat": -34.90412, "lon": -56.18873, "seen": "2026-12-27T13:05:00.000Z", "until": "2026-12-27T14:35:00.000Z", "confirmed": true, "meters": 297 }
+  ]
+}
+```
+
+The nearest first, 250 at most. `seen` is when somebody last said it's there, to the minute, and `until`, when it goes if nobody says so again; a `radar` and a `toll` don't have it. With `confirmed` in `false` only one person has said it: show it as something that may not be there, and don't say it out loud.
+
+Nothing in an answer says who reported it, nor from which app, and it has no credit to show. It's good for 30 seconds, so one that somebody has just reported from the same page isn't in it yet: put there yourself the one that came back. Ask when the map stops moving, or as the car goes, every minute or two.
+
+### Reporting
+
+| To | Send |
+| --- | --- |
+| Report something | `{ "kind": "hazard", "at": { "lat": -34.90412, "lon": -56.18873 }, "once": "0f8b6c1e-7a52-4d0e" }` |
+| Say that it's still there | `{ "report": "kT4mPz81QbXa", "there": true }` |
+| Say that it's gone | `{ "report": "kT4mPz81QbXa", "there": false }` |
+
+```json
+{ "report": { "id": "kT4mPz81QbXa", "kind": "hazard", "lat": -34.90412, "lon": -56.18873, "seen": "2026-12-27T13:05:00.000Z", "until": "2026-12-27T16:05:00.000Z", "confirmed": false } }
+```
+
+What comes back is the report as it is now, with a 201 when it's a new one and a 200 when it was there already.
+
+- **`once`** is an id of your own, another for each report: 8 to 64 letters, digits, `-` and `_`. If no answer comes, send the same again, with the same one and the place of then, and it isn't two.
+- **Two of the same kind within 50 meters are one.** The second says that it's still there, and gets the one there was.
+- **Five who say that it's gone** end it, counted since the last who saw it there. It comes back with `"gone": true`: take it off the map. One that isn't there any more gets a 404, `report`.
+- **A `radar` or a `toll`** comes back with `"waiting": true`, and nobody sees it until we've looked at it.
+- **A person counts once for each report**, and is told by their network. Your server is one person, however many it speaks for: for each of yours to count, let them ask with a [pass](#passes).
+- **With a test key**, what you report is seen with that key alone, and what you say of the others' changes nothing.
+
+There's no text and no photo: whatever else you send is thrown away. Ask whether something's still there only of who has just gone by it.
+
+| At most | One network, in an hour | A key, in a day |
+| --- | --- | --- |
+| **Reports** | 10 | 500 |
+| **«Still there» and «gone»** | 30 | 1,000 |
+
+And a key has 20 at once within 2 km that nobody else has confirmed. Past any of them it's a 429, `reports`, with its `Retry-After`. Each one is a call of your plan too.
+
+**What isn't allowed**: reporting what a person hasn't just seen, by a program or from another service's data; reporting to keep people away from a place, or to bring them to it; and trying to find out who reported something. A key that does is switched off, and everything it said goes with it.
+
+## The traffic
+
+`GET /v1/{region}/traffic`
+
+How fast the main streets went in the last hour that's over, and how fast they usually go at that hour of the week. **There's none yet**: it's made of the drives of whoever uses our own apps, and they haven't begun to bring them. Until they do, and wherever too few have driven, `stretches` is an empty list. It isn't an error: draw the street as always.
+
+| Query | |
+| --- | --- |
+| `at` | `lat,lon` |
+| `radius` | 1 to 5,000 meters; 2,000 unless you say |
+| `when` | The moment you ask about, and the answer is its hour's. The last hour that's over unless you say |
+
+```json
+{
+  "version": "20261221",
+  "hour": "2026-12-27T20:00:00.000Z",
+  "stretches": [
+    { "id": "1xk0q8v2m4d", "street": "Avenida Italia", "line": "nfvpaAzcshjB}@aI…", "limit": 60, "speed": 21, "usual": 38, "level": "slow", "meters": 140 }
+  ],
+  "credits": [{ "text": "…", "url": "https://…" }]
+}
+```
+
+A stretch is 200 meters at most of a road, an avenue or another street that carries traffic, one way: `line` goes the way it's driven, and a street with two ways has two. The small ones aren't here. The nearest come first, 1,000 at most, and `meters` is how far each is.
+
+| Field | |
+| --- | --- |
+| `hour` | When the hour it's about began |
+| `speed` | How fast it went in that hour, in km/h, with its stops counted. Only when five drives or more say it |
+| `usual` | How fast it usually goes at that hour of the week, from the last eight weeks: five drives or more, in three weeks at least |
+| `level` | The two compared: `normal`; `slow`, under three quarters of what's usual; `jam`, under half. Only when both are there |
+| `limit` | Its speed limit, when it's known |
+
+It isn't this minute's traffic: a phone says how its drive went once the hour is over. For a time that hasn't come, `when` gives what's usual.
+
+**How it's gathered.** The phone works out by itself how fast it went by each stretch, and sends that alone, without who it is and without the beginning and the end of the drive. It's added to everybody's and the drive isn't kept: of each stretch there's how many went by in an hour and at what speed, for eight weeks, and nothing else.
+
+Asking for it spends [ground](#limits), as looking around does, and an answer is good for five minutes.
 
 ## A street
 
@@ -317,7 +456,7 @@ An error is a status, a word to act on and a sentence to read, which may change:
 | 400 | `bad_request` | Fix the question: `field` says which part |
 | 401 | `key` | There's no key, or it isn't one of ours |
 | 401 | `pass` | The pass ended: ask your server for another |
-| 403 | `origin` | The key doesn't take questions from that page or app, or it's a server's |
+| 403 | `origin` | That site, app or server was taken out of the [key's list](#who-uses-them), or there's no room in it. Or it's a page on your own computer: use the test key |
 | 403 | `region` | The key is for another region |
 | 403 | `kind` | The key or the pass isn't for this question |
 | 403 | `key_off` | The key is switched off: write to us |
@@ -325,6 +464,7 @@ An error is a status, a word to act on and a sentence to read, which may change:
 | 404 | `region` | There's no such region |
 | 404 | `path` | There's nothing at that address |
 | 404 | `no_route` | There's no way between those places |
+| 404 | `report` | [What's reported](#reporting) isn't there any more: take it off the map |
 | 405 | `method` | A `GET` where there's a `POST`, or the other way round |
 | 408 | `slow` | The body took over ten seconds to come |
 | 413 | `too_large` | The body is over 8 KB; a line to look along, 128 |
@@ -333,6 +473,7 @@ An error is a status, a word to act on and a sentence to read, which may change:
 | 429 | `day` | The day's calls are used up: until 00:00 UTC. It says how many there were; with [auto top-up](#past-the-years-calls) there are more |
 | 429 | `places` | [Too many different places](#limits) in a day: until 00:00 UTC, or write to us |
 | 429 | `ground` | [Too much ground](#limits) in a day: until 00:00 UTC, or write to us |
+| 429 | `reports` | [Too many reports](#reporting) from that network, with that key or around there: wait what `Retry-After` says |
 | 429 | `quota` | The year's calls are used up: turn on [auto top-up](#past-the-years-calls) in your panel, buy more there, or wait for the next one |
 | 500 | `server` | It's us. Try again later |
 | 503 | `unavailable` | It can't be answered right now: try again after `Retry-After` |
@@ -353,9 +494,10 @@ Try again only after a 429, a 500 or a 503, waiting longer each time. A page rea
 
 - A minute is any sixty seconds. A day begins at 00:00 UTC. The year is your subscription's, from the day you bought it, or renewed it, to the next.
 - **A place** is what a search is about: a text typed in `addresses`, a block in `street`. Asking for it again isn't another one.
-- **Ground** is what the answers show, in squares of about a kilometer: around, the ones `near` looks over as far as 5 km, and past that one for every five kilometers; along lines, the ones that the ways of `route` go through, and the line you send to `along`. A square counts once a day, however many of your users see it. Around, the day begins with 12,000, and each call to `near` adds 30 up to the limit.
+- **Ground** is what the answers show, in squares of about a kilometer: around, the ones `near` and `traffic` look over as far as 5 km, and past that one for every five kilometers; along lines, the ones that the ways of `route` go through, and the line you send to `along`. A square counts once a day, however many of your users see it. Around, the day begins with 12,000, and each call to either adds 30 up to the limit.
 - An app doesn't get near these: in our trials, one whose users drive all over the country runs out of the day's calls first. Going through a whole region in a day to copy it does, and we see it.
 - One of your users who spends theirs never uses up the others'.
+- Once your key is in a site or an app, your server has one network's part too. With [passes](#passes) in the page, the key is only your server's and it has all of it.
 - What the answer lets you keep, `Cache-Control: max-age`, needn't be asked again meanwhile.
 - A subscription that isn't renewed goes on for 14 days.
 
@@ -365,7 +507,7 @@ If what you're building needs more, write to us before it does.
 
 In your panel there's **auto top-up**, that you turn on and off whenever you like:
 
-- **Off**, as every key begins, so that nobody pays for anything they didn't ask for. When the year's calls run out the key stops working: 429, `quota`, until you buy more, in packs of 10,000 at US$ 30, or your next year begins. A pack is used once the year's calls are, and what's left of it goes on into the next year.
+- **Off**, as every key begins, so that nobody pays for anything they didn't ask for. When the year's calls run out the key stops working: 429, `quota`, until you buy more, in packs of 10,000 at US$ 30, or your next year begins. You may begin it before its day, at the year's price: **«Renew now»** is there from 80 % on, and the year and its million start that day. A pack is used once the year's calls are, and what's left of it goes on into the next year.
 - **On**, with a limit for each month that you set. The key goes on working and you pay US$ 30 for every 10,000 calls, each one its part, once a month. At the limit it stops until the month ends, or until you raise it. From the moment you turn it on, a day has 50,000 calls in place of 10,000.
 
 **What isn't allowed**, whatever fits in the limits: asking for everything to copy it, lending or selling your key, offering this same service to others with its answers, and taking the credits out. What each source's own license lets you do with its data is yours all the same.
@@ -377,7 +519,7 @@ In your panel there's **auto top-up**, that you turn on and off whenever you lik
 
 ## Credits you show
 
-Wherever your users see what comes from here, they see where it's from: each source's `credit.text`, linked to its `credit.url`. Its license asks for it, and it's the only thing it asks of you. On a map, a corner of it is the place; in an app without room, one touch away.
+Wherever your users see what comes from here, they see where it's from: every one of an answer's `credits`, and the `credit` of each of its `lists`, its `text` linked to its `url`. Its license asks for it, and it's the only thing it asks of you. On a map, a corner of it is the place; in an app without room, one touch away.
 
 In Uruguay they're these; the answers say which ones each needs:
 
@@ -421,7 +563,7 @@ const { routes: [way] } = await ask("route", { from: { lat: -34.9058, lon: -56.1
 
 ```swift
 let maps = Maps(key: "dm_live_your_key")                   // the app's bundle id goes with it by itself
-let found = try await maps.addresses("Terminal Tres Cruces", near: here)
+let found = try await maps.addresses("Terminal Tres Cruces", near: here).results
 let way = try await maps.route(from: here, to: found[0].place, heading: course)
 let next = way.next(from: here)                            // the step, and how many meters to it
 ```
@@ -432,7 +574,7 @@ let next = way.next(from: here)                            // the step, and how 
 
 ```kotlin
 val maps = Maps(context, key = "dm_live_your_key")         // the app's package name goes with it by itself
-val found = maps.addresses("Terminal Tres Cruces", near = here)
+val found = maps.addresses("Terminal Tres Cruces", near = here).results
 val way = maps.route(from = here, to = found[0].place, heading = bearing)
 val next = way.next(here)                                  // the step, and how many meters to it
 ```

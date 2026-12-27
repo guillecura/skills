@@ -4,7 +4,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your own navigation</title>
 <!--
-  A whole navigation page: two addresses, the way between them, its turns, its speed limits, and what's on the road.
+  A whole navigation page: two addresses, the way between them, its turns and what's on the road; and, driving, the next turn, the cameras
+  ahead, what others report, reporting it, and another way when the car leaves it.
   Paste your test key below and open it from http://localhost:3000:
       npx serve -l 3000 .
   The map's drawing is MapLibre with OpenFreeMap's streets, both free: use the ones you like.
@@ -23,8 +24,17 @@
   .sign { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; border: 2px solid #fff; font-size: 11px; font-weight: 700; color: #fff; background: #0b0b0b; }
   .sign.radar { background: #fff; color: #0b0b0b; border: 3px solid #d1281f; }
   .sign.closed { background: #d1281f; }
-  #credits { font-size: 11px; color: #6b6b6b; }
-  @media (max-width: 700px) { body { grid-template: 45vh 1fr / 1fr; } #map { order: -1; } }
+  aside button { padding: 12px; border: 0; border-radius: 10px; font: inherit; font-weight: 600; color: #fff; background: #0b0b0b; cursor: pointer; }
+  #ahead { padding: 12px 14px; border-radius: 10px; font-weight: 600; background: #ffe9a8; }
+  #wrong { color: #d1281f; }
+  .sign.report { background: #0a84ff; border-radius: 6px; width: auto; padding: 0 6px; }
+  .sign.report.maybe { opacity: 0.55; }
+  /* On the map, clear of its own: wherever the data's seen, so is whose it is. */
+  main { position: relative; }
+  #map { position: absolute; inset: 0; }
+  #credits { position: absolute; left: 8px; bottom: 44px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 6px; font-size: 11px; color: #444; background: #fffd; }
+  #credits a { color: inherit; }
+  @media (max-width: 700px) { body { grid-template: 55vh 1fr / 1fr; } main { order: -1; } }
 </style>
 
 <aside>
@@ -32,16 +42,20 @@
   <input id="to" placeholder="To" autocomplete="off" aria-label="To">
   <ul class="found" id="found"></ul>
   <h2 id="total"></h2>
+  <button id="drive" hidden>Drive</button>
+  <button id="police" hidden>Report a police check</button>
+  <p id="ahead" role="alert" hidden></p>
+  <p id="wrong" role="alert"></p>
   <ol class="turns" id="turns"></ol>
-  <p id="credits"></p>
 </aside>
-<div id="map"></div>
+<main><div id="map"></div><p id="credits"></p></main>
 
 <script type="module">
   import * as maplibre from 'https://unpkg.com/maplibre-gl@6.12.0/dist/maplibre-gl.mjs';
 
   const API = 'https://maps.whitebear.io/v1/uy';
-  const KEY = 'dm_test_your_key'; // the test one works here, at localhost
+  // The test one works here, at localhost. On your site it'd be there for whoever looks: a server of yours keeps it, and gives a pass.
+  const KEY = 'dm_test_your_key';
 
   const $ = (id) => document.getElementById(id);
   const show = (box, items, make) => $(box).replaceChildren(...items.map(make));
@@ -52,14 +66,15 @@
     return e;
   };
 
-  /** Asks the API: a path with its question, or a body to send. */
-  async function ask(path, body) {
+  /** Asks the API: a path with its question, or a body to send. What it refuses says so on the page, and by its word: `e.error`. */
+  async function ask(path, body, signal) {
     const answer = await fetch(`${API}/${path}`, {
-      headers: { Authorization: `Bearer ${KEY}`, ...(body && { 'Content-Type': 'application/json' }) },
+      signal,      headers: { Authorization: `Bearer ${KEY}`, ...(body && { 'Content-Type': 'application/json' }) },
       ...(body && { method: 'POST', body: JSON.stringify(body) }),
     });
     const said = await answer.json();
-    if (!answer.ok) throw new Error(said.message);
+    $('wrong').textContent = answer.ok ? '' : said.message;
+    if (!answer.ok) throw Object.assign(new Error(said.message), said);
     return said;
   }
 
@@ -86,10 +101,12 @@
   draw('closed-edge', { 'line-color': '#d1281f', 'line-width': 7 });
   draw('closed', { 'line-color': '#fff', 'line-width': 5, 'line-dasharray': [0.8, 0.8] });
 
-  // What's on the road: as signs, and the stretches as lines. `lists` has one for each source, with its credit.
+  // What's on the road: as signs, and the stretches as lines. Around the map and along the way, each with a list for each source and its credit.
   let signs = [];
-  function onTheRoad(lists) {
-    const items = lists.flatMap((l) => l.items), closed = items.filter((i) => i.on);
+  const seen = { near: [], way: [] };
+  function onTheRoad(what, lists) {
+    seen[what] = lists;
+    const items = [...new Map(Object.values(seen).flat().flatMap((l) => l.items).map((i) => [i.id, i])).values()], closed = items.filter((i) => i.on);
     for (const s of signs) s.remove();
     signs = items.filter((i) => i.kind === 'radar' || i.kind === 'toll' || i.on).map((i) => {
       const e = Object.assign(make('span', { radar: i.limit ?? '', toll: '$', closed: '−' }[i.kind]), { className: `sign ${i.kind}`, title: i.street ?? i.name ?? '' });
@@ -98,13 +115,23 @@
     map.getSource('closed').setData(lines(closed.map((i) => i.line)));
     map.getSource('closed-edge').setData(lines(closed.map((i) => i.line)));
     map.getSource('works').setData(lines(items.filter((i) => i.kind === 'works' && i.line).map((i) => i.line)));
-    $('credits').textContent = lists.map((l) => l.credit.text).join(', ');
+    credit(what, lists.map((l) => l.credit));
   }
 
-  // Around the middle of the map, each time it stops.
+  // Whose the data that's on the page is, each linked to its own: of the addresses, of the way and of what's on the road.
+  const owed = {};
+  function credit(what, all) {
+    owed[what] = all;
+    const each = new Map(Object.values(owed).flat().map((c) => [c.text, c.url]));
+    $('credits').replaceChildren(...[...each].flatMap(([text, href], i) => [i ? ', ' : '', Object.assign(document.createElement('a'), { textContent: text, href })]));
+  }
+
+  // Around the middle of the map, each time it stops; not while driving, when the way has what's on it.
+  let driving = null;
   const around = async () => {
+    if (driving) return;
     const { lat, lng } = map.getCenter();
-    onTheRoad((await ask(`near?at=${lat.toFixed(5)},${lng.toFixed(5)}&radius=5000&kinds=radar,toll,closed,works`)).lists);
+    onTheRoad('near', (await ask(`near?at=${lat.toFixed(5)},${lng.toFixed(5)}&radius=5000&kinds=radar,toll,closed,works`)).lists);
   };
   map.on('moveend', around);
   around();
@@ -112,12 +139,18 @@
   // The addresses, as they're typed; and the way, once there are two.
   const trip = {};
   for (const end of ['from', 'to']) {
-    let wait;
+    let wait, before;
     $(end).addEventListener('input', () => {
       clearTimeout(wait);
+      // What was asked with fewer letters isn't waited for.
+      before?.abort();
       wait = setTimeout(async () => {
+        before = new AbortController();
         const { lat, lng } = map.getCenter(), q = $(end).value;
-        const { results } = q.length > 2 ? await ask(`addresses?q=${encodeURIComponent(q)}&near=${lat.toFixed(3)},${lng.toFixed(3)}`) : { results: [] };
+        const { results, credits } = /\p{L}{3}/u.test(q) ? await ask(`addresses?q=${encodeURIComponent(q)}&near=${lat.toFixed(3)},${lng.toFixed(3)}`, undefined, before.signal).catch(() => ({ results: [], credits: [] })) : { results: [], credits: [] };
+        // An answer that comes after they went on typing isn't theirs any more.
+        if ($(end).value !== q) return;
+        credit(end, credits);
         show('found', results, (r) => {
           const li = Object.assign(make('li', r.text, r.town), { tabIndex: 0 });
           li.onclick = () => { trip[end] = r; $(end).value = r.text; show('found', [], make); if (trip.from && trip.to) go(); };
@@ -127,15 +160,103 @@
     });
   }
 
-  async function go() {
+  let way, all;
+  async function go(heading) {
     const place = ({ lat, lon }) => ({ lat, lon });
-    const { routes: [way] } = await ask('route', { from: place(trip.from), to: place(trip.to), language: navigator.language });
+    const { routes, credits } = await ask('route', { from: { ...place(trip.from), heading: heading ?? undefined }, to: place(trip.to), language: navigator.language });
+    way = routes[0];
+    credit('route', credits);
+    onTheRoad('way', way.lists);
     const km = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
     $('total').textContent = `${Math.round(way.seconds / 60)} min, ${km(way.meters)}`;
     show('turns', way.steps, (s) => make('li', s.text, s.meters ? km(s.meters) : ''));
     map.getSource('way').setData(lines([way.line]));
-    const all = points(way.line);
-    map.fitBounds(all.reduce((b, p) => b.extend(p), new maplibre.LngLatBounds(all[0], all[0])), { padding: 60 });
+    all = points(way.line);
+    $('drive').hidden = $('police').hidden = false;
+    if (!driving) map.fitBounds(all.reduce((b, p) => b.extend(p), new maplibre.LngLatBounds(all[0], all[0])), { padding: 60 });
   }
+
+  /**
+   * Where the car is on the way: `points`, the route's line decoded; `here`, { lat, lon }; `last`, the `at` it answered before. `at`, how far
+   * along; `off`, how far from it; and the next turn, with the meters to it.
+   */
+  function next(route, points, here, last = 0) {
+    const k = 111320, c = Math.cos((here.lat * Math.PI) / 180);
+    const along = [0];
+    let best = { off: Infinity }, near = best;
+    for (let i = 1; i < points.length; i++) {
+      const [ax, ay] = [(points[i - 1][0] - here.lon) * k * c, (points[i - 1][1] - here.lat) * k];
+      const [dx, dy] = [(points[i][0] - points[i - 1][0]) * k * c, (points[i][1] - points[i - 1][1]) * k];
+      const long = Math.hypot(dx, dy), t = long ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / long ** 2)) : 0;
+      const off = Math.hypot(ax + t * dx, ay + t * dy), at = along[i - 1] + t * long;
+      along.push(along[i - 1] + long);
+      if (off < best.off) best = { off, at };
+      // A street the way goes by twice: what's just ahead of where it was, and not behind.
+      const cost = off + Math.max(0, last - at);
+      if (at < last + 500 && !(cost >= near.cost)) near = { off, at, cost };
+    }
+    if (near.off < 40) best = near;
+    const step = route.steps.find((s) => along[s.at] > best.at + 5);
+    return { off: best.off, at: best.at, step, meters: step && along[step.at] - best.at };
+  }
+
+  // What people say there is: asked every minute and a half while driving. One that a single person has said is shown apart.
+  let reports = [], marks = [], me = null;
+  function reported(all) {
+    reports = all.filter((r) => !r.gone && !r.waiting);
+    for (const m of marks) m.remove();
+    marks = reports.map((r) => new maplibre.Marker({ element: Object.assign(make('span', r.kind), { className: `sign report${r.confirmed ? '' : ' maybe'}` }) }).setLngLat([r.lon, r.lat]).addTo(map));
+  }
+  const listen = async () => me && reported((await ask(`reports?at=${me.lat.toFixed(5)},${me.lon.toFixed(5)}&radius=5000`)).reports);
+  // One touch is one report: sent again with the same `once` and the same place, it isn't two. It's in the list as soon as it's answered.
+  $('police').onclick = async () => {
+    const { lat, lon } = me ?? { lat: map.getCenter().lat, lon: map.getCenter().lng }, body = { kind: 'police', at: { lat, lon }, once: crypto.randomUUID() };
+    const { report } = await ask('reports', body).catch((e) => (e.error ? Promise.reject(e) : ask('reports', body)));
+    reported([...reports.filter((r) => r.id !== report.id), report]);
+  };
+
+  // Driving: no way and nothing around is asked while the car is on it.
+  function stop(text = '') {
+    navigator.geolocation.clearWatch(driving.watch);
+    clearInterval(driving.hears);
+    driving.car.remove();
+    driving = me = null;
+    $('drive').textContent = 'Drive';
+    $('ahead').hidden = true;
+    if (text) $('total').textContent = text;
+  }
+  $('drive').onclick = () => {
+    if (driving) return stop();
+    const car = new maplibre.Marker({ color: '#0a84ff' }), said = new Set();
+    let last = 0, left = null, asked = 0, asking = false;
+    $('drive').textContent = 'Stop';
+    driving = { car, hears: setInterval(() => listen().catch(() => {}), 90_000), watch: navigator.geolocation.watchPosition(async ({ coords, timestamp }) => {
+      const first = !me, here = (me = { lat: coords.latitude, lon: coords.longitude }), { step, meters, off, at } = next(way, all, here, last);
+      if (first) listen().catch(() => {});
+      car.setLngLat([here.lon, here.lat]).addTo(map);
+      map.easeTo({ center: [here.lon, here.lat], zoom: 16 });
+      if (off < 40 && (!step || (step.turn === 'arrive' && meters < 25))) return stop('You’ve arrived.');
+      // Off it for five seconds: another way from here, once, and not again in half a minute: a car park may be far from any street.
+      left = off > 40 ? (left ?? timestamp) : null;
+      if (left !== null && timestamp - left > 5000 && timestamp - asked > 30000 && !asking) {
+        [asking, asked] = [true, timestamp];
+        trip.from = here;
+        await go(coords.heading).finally(() => (asking = false));
+        [last, left] = [0, null];
+        return;
+      }
+      last = at;
+      if (step) $('total').textContent = `${step.text} ${Math.round(meters / 10) * 10} m`;
+      // The first camera within 300 m: of two within 75 m, the one that says its limit.
+      const cameras = way.lists.flatMap((l) => l.items).filter((i) => i.kind === 'radar' && i.meters > at && i.meters - at < 300).sort((a, b) => a.meters - b.meters);
+      const same = cameras.filter((i) => i.meters - cameras[0].meters < 75), camera = same.find((i) => i.limit) ?? same[0];
+      $('ahead').hidden = !camera;
+      if (!camera) return;
+      $('ahead').textContent = `Speed camera in ${Math.round((camera.meters - at) / 10) * 10} m${camera.limit ? `, ${camera.limit} km/h` : ''}`;
+      // Said once, whichever of the lists it comes from.
+      if (!same.some((i) => said.has(i.id))) speechSynthesis.speak(new SpeechSynthesisUtterance($('ahead').textContent));
+      for (const i of same) said.add(i.id);
+    }, (e) => (stop(), ($('wrong').textContent = `Where you are isn't known: ${e.message}`)), { enableHighAccuracy: true }) };
+  };
 </script>
 </html>
