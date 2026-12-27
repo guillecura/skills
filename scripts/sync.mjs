@@ -14,6 +14,8 @@ const newer = (a, b) => {
 
 let changed = false
 for (const plugin of market.plugins) {
+  // One that lives here has no repository of its own to follow.
+  if (typeof plugin.source === 'string') continue
   const res = await fetch(`https://api.github.com/repos/${plugin.source.repo}/tags?per_page=100`, { headers })
   if (res.status === 404) {
     // A package listed before its repository is public: it stays at its ref until the repository and the tag exist.
