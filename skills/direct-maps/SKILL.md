@@ -34,7 +34,8 @@ project's environment as `DIRECT_MAPS_KEY`.
 | **A server** | With the key alone. For what isn't in front of somebody: an ETA, a delivery's order, addresses in bulk of the user's own |
 
 **A pass**, from the server: `POST /pass` with the key and `{ "origin": "https://app.example.com", "minutes": 15, "kinds": ["addresses", "route", "near"] }`
-answers `{ pass, until }`. The page uses it as its key; a 401 with `error: "pass"` means it ended: get another. `kinds` are some of
+answers `{ pass, until }`. With the test key, `origin` may be `http://localhost:3000`. Give them only to whoever is signed in: the manual has
+the route for a server. The page uses it as its key; a 401 with `error: "pass"` means it ended: get another. `kinds` are some of
 `addresses`, `route`, `near`, `along`, `street`, `reports`, `traffic`. Asking for one counts as a call.
 
 ## The questions
@@ -57,8 +58,8 @@ A place in a query is `lat,lon`, latitude first: `at=-34.9058,-56.1913`. In a bo
 1. **Search.** Once there's a word of three letters (`18 de` finds nothing), 250 ms after the last one, with `near` set to where the
    user is, and the call before cancelled. Show `text` and, under it, `town`. When `exact` is false the door isn't known: `text` has
    the nearest one's.
-2. **Route.** `from.heading` is the way the car points, or it may begin with a U-turn; leave it out when it isn't known (a browser says
-   `null` when the car is still). `language` is the user's (`es`, `en`, `pt`, `de`; any other gets Spanish). `line` is a polyline of
+2. **Route.** `from.heading` is the way the car points, 0 to 360, or it may begin with a U-turn; leave it out when it isn't known (a
+   browser says `null`, an iPhone -1). It goes around closed streets, unless the destination is on one: then `lists` says so. `language` is the user's (`es`, `en`, `pt`, `de`; any other gets Spanish). `line` is a polyline of
    **six** decimals: a decoder made for Google's five draws it in the wrong place.
 3. **Follow it on the device.** The line and its steps are all it takes: no call while the car is on the way. Copy `next()` from the
    example of your platform (for the web, also in the manual): it gives the step, the meters to it, `off`, how far from the way, and `at`,
@@ -66,14 +67,16 @@ A place in a query is `lat,lon`, latitude first: `at=-34.9058,-56.1913`. In a bo
    `take` on the ones to be in.
 4. **Another way only when it left this one:** more than 40 m `off` for a few seconds. One call, with the new `heading`, and
    none more until it answers nor in the next half a minute: a car park may be over 40 m from any street. It got there when the next
-   step is `arrive` and under some 25 m away: stop following.
+   step is `arrive` and under some 25 m away: stop following. A stop in `via` has no step of its own: look at how far its place is.
 5. **Alerts** are in the route's `lists`, with every kind together: take `kind === "radar"`, and warn once when `item.meters - at` is under
    300. Two lists may have the same camera, each as its source knows it: of two within 75 m, one alert, from the one that says its
-   `limit`. Which way a camera looks isn't said: on a road of two ways it comes in both. Only the streets that are closed then are there.
+   `limit`. Which way a camera looks isn't said: on a road of two ways it comes in both; and one the way
+   goes by twice is there once, at the first. Only the streets that are closed then are there.
 6. **Reports**, if the app shows them: ask every minute or two while driving. One with `confirmed: false` was said by one person: show it
    apart, and don't say it out loud. `seen` is when somebody last said so, to the minute; `until`, when it goes by itself. To report, one
    touch: `once` is a new random id for each touch; when no answer comes, send the same again, with the same id and the place of the touch.
-   A 201 is a new one; a 200, one there was within 50 m, that yours now confirms. **Put the `report` that comes back in your list
+   A 201 is a new one; a 200, one there was within 50 m, that yours confirms when it's somebody else's. Nobody takes theirs back alone:
+   five who say `there: false` end one. **Put the `report` that comes back in your list
    yourself**: the list is kept 30 seconds. Ask «is it still there?» only of who has just gone by it. Each person counts by their network,
    so let the phone or the page ask, not the server: 10 reports an hour each, then a 429 `reports`. While building, what the test key reports
    is seen by that key alone, and never comes `confirmed`: one computer is one person.

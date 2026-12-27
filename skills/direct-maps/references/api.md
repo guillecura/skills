@@ -96,6 +96,19 @@ A pass is a key for a few minutes, that your server gets for each of your users.
 | `rate` | Its calls a minute, 1 to 300; 60 unless you say |
 | `kinds` | Only some questions: some of `addresses`, `route`, `near`, `along`, `street`, `reports`, `traffic`. All unless you say |
 
+Give one only to whoever has signed in to your site. With the test key, `origin` may be `http://localhost:3000`. In Node, with your own `signedIn`:
+
+```js
+app.post('/map-pass', signedIn, async (request, response) => {
+  const answer = await fetch('https://maps.whitebear.io/v1/uy/pass', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.DIRECT_MAPS_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ origin: 'https://app.example.com', minutes: 15 }),
+  });
+  response.status(answer.ok ? 200 : 502).json(answer.ok ? await answer.json() : { error: 'no_pass' });
+});
+```
+
 The page uses it as a key, `Authorization: Bearer dm_pass_…`, and asks your server for another when it ends (401, `pass`). What it asks counts in your plan, and so does asking for it. A key that stops takes its passes with it.
 
 ### With your agent
@@ -167,8 +180,8 @@ It finds a door (`Bulevar Artigas 1825`), a corner (`Canelones y Ejido`), a kilo
 
 | Field | |
 | --- | --- |
-| `from`, `to` | The two places. `from.heading`, the way the car points, keeps the route from starting with a U-turn. Leave it out when it isn't known, as when the car is still |
-| `via` | Up to 8 places to go by, in order. The whole trip is 1,500 km at most, in straight lines; on foot, 50 |
+| `from`, `to` | The two places. `from.heading`, the way the car points, 0 to 360 from north, keeps the route from starting with a U-turn. Leave it out when it isn't known: a browser says `null`, an iPhone -1 |
+| `via` | Up to 8 places to go by, in order. No step says when one's reached: look at how far it is. The whole trip is 1,500 km at most, in straight lines; on foot, 50 |
 | `mode` | `car`, or `foot`. `car` unless you say |
 | `avoid` | A list: `closed`, the streets closed at that moment, and `tolls`. `["closed"]` unless you say |
 | `alternatives` | 0, 1 or 2 other ways, when there are |
@@ -205,7 +218,7 @@ The best route comes first. When no way is left without a closed street, because
 - `at` is the point of `line` where the step begins: the turn itself is there. `meters` and `seconds` are from it to the next one.
 - `text` is the sentence to show or say. `street`, the road it goes into, may be `null`.
 - `turn` is one of `depart`, `arrive`, `continue`, `slight_right`, `right`, `sharp_right`, `u_turn`, `sharp_left`, `left`, `slight_left`, `ramp`, `ramp_right`, `ramp_left`, `exit_right`, `exit_left`, `keep_straight`, `keep_right`, `keep_left`, `merge`, `roundabout`, `ferry` and `ferry_exit`. A `roundabout` has its `exit`: 2, the second.
-- `lanes`, from left to right, only where some take the turn and some don't.
+- `lanes`, from left to right, only where some take the turn and some don't. Their `arrows` are some of `through`, `slight_right`, `right`, `sharp_right`, `merge_to_right`, `slight_left`, `left`, `sharp_left`, `merge_to_left` and `reverse`; none, nothing is painted.
 - `limits` says from which point of `line` each speed limit holds, in km/h; `null`, none known.
 - `lists` is [what's on the way](#whats-on-the-way), already asked for.
 
@@ -214,6 +227,19 @@ The best route comes first. When no way is left without a closed street, because
 Nothing else is asked while the car follows the way: the line and its steps are all it takes. The next turn is the first step past the car:
 
 ```js
+/** A line as points, [lon, lat]. */
+function decoded(line) {
+  const out = [];
+  let i = 0, lat = 0, lon = 0;
+  const one = () => {
+    let shift = 0, value = 0, b;
+    do { b = line.charCodeAt(i++) - 63; value |= (b & 31) << shift; shift += 5; } while (b >= 32);
+    return value & 1 ? ~(value >> 1) : value >> 1;
+  };
+  while (i < line.length) { lat += one(); lon += one(); out.push([lon / 1e6, lat / 1e6]); }
+  return out;
+}
+
 /**
  * Where the car is on the way: `points`, the route's line decoded; `here`, { lat, lon }; `last`, the `at` it answered before. `at`, how far
  * along; `off`, how far from it; and the next turn, with the meters to it.
@@ -239,7 +265,7 @@ function next(route, points, here, last = 0) {
 }
 ```
 
-What's in the route's `lists` has its `meters` along the same line: a camera is 300 meters ahead when `item.meters - at` is under 300. Say each once, by its `id`.
+What's in the route's `lists` has its `meters` along the same line: a camera is 300 meters ahead when `item.meters - at` is under 300. Say each once, by its `id`. One that the way goes by twice is there once, at the first.
 
 When `off` stays over some 40 meters for a few seconds, the car left the way: ask for another from where it is, with its `heading`. Ask once and wait for the answer, however many positions come meanwhile, and not again in half a minute: a car park may be over 40 meters from any street. It got there when the next step is `arrive` and less than some 25 meters away.
 
@@ -362,7 +388,7 @@ What comes back is the report as it is now, with a 201 when it's a new one and a
 - **Two of the same kind within 50 meters are one.** The second says that it's still there, and gets the one there was.
 - **Five who say that it's gone** end it, counted since the last who saw it there. It comes back with `"gone": true`: take it off the map. One that isn't there any more gets a 404, `report`.
 - **A `radar` or a `toll`** comes back with `"waiting": true`, and nobody sees it until we've looked at it.
-- **A person counts once for each report**, and is told by their network. Your server is one person, however many it speaks for: for each of yours to count, let them ask with a [pass](#passes).
+- **A person counts once for each report**: saying it again doesn't make it last longer, and nobody can take theirs back alone. They're told by their network. Your server is one person, however many it speaks for: for each of yours to count, let them ask with a [pass](#passes).
 - **With a test key**, what you report is seen with that key alone, and what you say of the others' changes nothing.
 
 There's no text and no photo: whatever else you send is thrown away. Ask whether something's still there only of who has just gone by it.
