@@ -253,11 +253,12 @@
     if (driving) return stop();
     say(' ');
     const car = new maplibre.Marker({ color: '#0a84ff' }), said = new Map();
-    let left = null, last = 0, asking = false;
+    let left = null, last = 0, asking = false, lost = false;
     $('drive').textContent = 'Stop';
     driving = { car, hears: setInterval(() => listen().catch(() => {}), 90_000), watch: navigator.geolocation.watchPosition(async ({ coords, timestamp }) => {
       const first = !me, here = (me = { lat: coords.latitude, lon: coords.longitude, heading: coords.heading }), now = next(way, all, here, at), { step, meters, off } = now;
       if (first) listen().catch(() => {});
+      if (lost) [lost, $('wrong').textContent] = [false, ''];
       car.setLngLat([here.lon, here.lat]).addTo(map);
       map.easeTo({ center: [here.lon, here.lat], zoom: 16 });
       // Which of its places it's going to; at one, to the next, and at the last it's over.
@@ -283,7 +284,12 @@
       // Said once, whichever of the lists it comes from; and again if the way comes back by it minutes later, after a stop.
       if (!same.some((i) => timestamp - said.get(i.id) < 120000)) say($('ahead').textContent);
       for (const i of same) said.set(i.id, timestamp);
-    }, (e) => (stop(), ($('wrong').textContent = `Where you are isn't known: ${e.message}`)), { enableHighAccuracy: true }) };
+    }, (e) => {
+      // A tunnel, or a signal that comes and goes: it drives on, and the next place it hears of is enough. Only a no to being asked ends it.
+      if (e.code === e.PERMISSION_DENIED) stop();
+      else lost = true;
+      $('wrong').textContent = e.code === e.PERMISSION_DENIED ? 'It can’t drive without knowing where you are: let this page see your location.' : 'Where you are isn’t known right now.';
+    }, { enableHighAccuracy: true }) };
   };
 </script>
 </html>
