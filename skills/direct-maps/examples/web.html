@@ -4,8 +4,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your own navigation</title>
 <!--
-  A whole navigation page: two addresses, the way between them, its turns and what's on the road; and, driving, the next turn, the cameras
-  ahead, what others report, reporting it, and another way when the car leaves it.
+  A whole navigation page: two addresses, the way between them, its turns, the stops added to it and what's on the road; and, driving, the
+  next turn, the cameras ahead, what others report, reporting it, and another way when the car leaves it.
   Paste your test key below and open it from http://localhost:3000:
       npx serve -l 3000 .
   The map's drawing is MapLibre with OpenFreeMap's streets, both free: use the ones you like.
@@ -40,6 +40,7 @@
 <aside>
   <input id="from" placeholder="From" autocomplete="off" aria-label="From">
   <input id="to" placeholder="To" autocomplete="off" aria-label="To">
+  <input id="add" placeholder="Add a stop" autocomplete="off" aria-label="Add a stop" hidden>
   <ul class="found" id="found"></ul>
   <h2 id="total"></h2>
   <button id="drive" hidden>Drive</button>
@@ -130,8 +131,8 @@
     $('credits').replaceChildren(...[...each].flatMap(([text, href], i) => [i ? ', ' : '', Object.assign(document.createElement('a'), { textContent: text, href })]));
   }
 
-  // Around the middle of the map, each time it stops; not while driving, when the way has what's on it.
-  let driving = null;
+  // Around the middle of the map, each time it stops; not while driving, when the way has what's on it. `me`, where the car is, and its way.
+  let driving = null, me = null, flags = [];
   const around = async () => {
     if (driving) return;
     const { lat, lng } = map.getCenter();
@@ -140,9 +141,9 @@
   map.on('moveend', around);
   around();
 
-  // The addresses, as they're typed; and the way, once there are two.
-  const trip = {};
-  for (const end of ['from', 'to']) {
+  // The addresses, as they're typed; the way, once there are two; and from then on, one more place to stop at whenever it's wanted.
+  const trip = { stops: [] };
+  for (const end of ['from', 'to', 'add']) {
     let wait, before;
     $(end).addEventListener('input', () => {
       clearTimeout(wait);
@@ -157,26 +158,42 @@
         credit(end, credits);
         show('found', results, (r) => {
           const li = Object.assign(make('li', r.text, r.town), { tabIndex: 0 });
-          li.onclick = () => { trip[end] = r; $(end).value = r.text; show('found', [], make); if (trip.from && trip.to) go(); };
+          li.onclick = () => {
+            show('found', [], make);
+            $(end).value = end === 'add' ? '' : r.text;
+            if (end === 'add') return go(r);
+            trip[end] = r;
+            if (trip.from && trip.to) go();
+          };
           return li;
         });
       }, 250);
     });
   }
 
-  let way, all;
-  async function go(heading) {
-    const place = ({ lat, lon }) => ({ lat, lon });
-    const { routes, credits } = await ask('route', { from: { ...place(trip.from), heading: heading ?? undefined }, to: place(trip.to), language: navigator.language });
+  // The way by all the places, and `add`, one more: the answer says where it goes best. `at`, how far along it the car is, and `gone`, how
+  // many of its places it has been to. One question after another: each begins with the trip that the one before left.
+  let way, all, at = 0, gone = 0, asked = Promise.resolve();
+  const go = (add) => (asked = asked.catch(() => {}).then(() => wayBy(add)));
+  async function wayBy(add) {
+    const place = ({ lat, lon, heading }) => ({ lat, lon, heading: heading ?? undefined }), from = me ?? trip.from, stops = trip.stops.slice(gone);
+    const { routes, credits } = await ask('route', { from: place(from), stops: stops.map(place), to: place(trip.to), add: add && place(add), language: navigator.language });
     way = routes[0];
+    // Its places, in the order it goes to them: that's the trip from now on.
+    const places = way.legs.map((l) => ({ add, to: trip.to })[l.place] ?? stops[l.place.split('.')[1]]);
+    Object.assign(trip, { from, stops: places.slice(0, -1), to: places.at(-1) });
+    [at, gone, $('to').value] = [0, 0, trip.to.text];
     credit('route', credits);
     onTheRoad('way', way.lists);
     const km = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
     $('total').textContent = `${Math.round(way.seconds / 60)} min, ${km(way.meters)}`;
-    show('turns', way.steps, (s) => make('li', s.text, s.meters ? km(s.meters) : ''));
+    const ends = new Map(way.legs.map((l, i) => [way.steps[l.steps[1] - 1], places[i].text]));
+    show('turns', way.steps, (s) => make('li', s.text, ends.get(s) ?? (s.meters ? km(s.meters) : '')));
+    for (const f of flags) f.remove();
+    flags = trip.stops.map((p) => new maplibre.Marker({ color: '#0b0b0b' }).setLngLat([p.lon, p.lat]).addTo(map));
     put('way', [way.line]);
     all = points(way.line);
-    $('drive').hidden = $('police').hidden = false;
+    $('drive').hidden = $('police').hidden = $('add').hidden = false;
     if (!driving) map.fitBounds(all.reduce((b, p) => b.extend(p), new maplibre.LngLatBounds(all[0], all[0])), { padding: 60 });
   }
 
@@ -205,7 +222,7 @@
   }
 
   // What people say there is: asked every minute and a half while driving. One that a single person has said is shown apart.
-  let reports = [], marks = [], me = null;
+  let reports = [], marks = [];
   function reported(all) {
     reports = all.filter((r) => !r.gone && !r.waiting);
     for (const m of marks) m.remove();
@@ -235,25 +252,27 @@
   $('drive').onclick = () => {
     if (driving) return stop();
     say(' ');
-    const car = new maplibre.Marker({ color: '#0a84ff' }), said = new Set();
-    let last = 0, left = null, asked = 0, asking = false;
+    const car = new maplibre.Marker({ color: '#0a84ff' }), said = new Map();
+    let left = null, last = 0, asking = false;
     $('drive').textContent = 'Stop';
     driving = { car, hears: setInterval(() => listen().catch(() => {}), 90_000), watch: navigator.geolocation.watchPosition(async ({ coords, timestamp }) => {
-      const first = !me, here = (me = { lat: coords.latitude, lon: coords.longitude }), { step, meters, off, at } = next(way, all, here, last);
+      const first = !me, here = (me = { lat: coords.latitude, lon: coords.longitude, heading: coords.heading }), now = next(way, all, here, at), { step, meters, off } = now;
       if (first) listen().catch(() => {});
       car.setLngLat([here.lon, here.lat]).addTo(map);
       map.easeTo({ center: [here.lon, here.lat], zoom: 16 });
-      if (off < 40 && (!step || (step.turn === 'arrive' && meters < 25))) return stop('You’ve arrived.');
+      // Which of its places it's going to; at one, to the next, and at the last it's over.
+      const there = !step || (step.turn === 'arrive' && meters < 25), leg = step ? way.legs.findIndex((l) => way.steps.indexOf(step) < l.steps[1]) : way.legs.length - 1;
+      if (off < 40) gone = Math.max(gone, there ? leg + 1 : leg);
+      if (gone === way.legs.length) return stop('You’ve arrived.');
       // Off it for five seconds: another way from here, once, and not again in half a minute: a car park may be far from any street.
       left = off > 40 ? (left ?? timestamp) : null;
-      if (left !== null && timestamp - left > 5000 && timestamp - asked > 30000 && !asking) {
-        [asking, asked] = [true, timestamp];
-        trip.from = here;
-        await go(coords.heading).finally(() => (asking = false));
-        [last, left] = [0, null];
+      if (left !== null && timestamp - left > 5000 && timestamp - last > 30000 && !asking) {
+        [asking, last] = [true, timestamp];
+        await go().finally(() => (asking = false));
+        left = null;
         return;
       }
-      last = at;
+      at = now.at;
       if (step) $('total').textContent = `${step.text} ${Math.round(meters / 10) * 10} m`;
       // The first camera within 300 m: of two within 75 m, the one that says its limit.
       const cameras = way.lists.flatMap((l) => l.items).filter((i) => i.kind === 'radar' && i.meters > at && i.meters - at < 300).sort((a, b) => a.meters - b.meters);
@@ -261,9 +280,9 @@
       $('ahead').hidden = !camera;
       if (!camera) return;
       $('ahead').textContent = `${WARN[tongue]} ${Math.round((camera.meters - at) / 10) * 10} m${camera.limit ? `, ${camera.limit} km/h` : ''}`;
-      // Said once, whichever of the lists it comes from.
-      if (!same.some((i) => said.has(i.id))) say($('ahead').textContent);
-      for (const i of same) said.add(i.id);
+      // Said once, whichever of the lists it comes from; and again if the way comes back by it minutes later, after a stop.
+      if (!same.some((i) => timestamp - said.get(i.id) < 120000)) say($('ahead').textContent);
+      for (const i of same) said.set(i.id, timestamp);
     }, (e) => (stop(), ($('wrong').textContent = `Where you are isn't known: ${e.message}`)), { enableHighAccuracy: true }) };
   };
 </script>

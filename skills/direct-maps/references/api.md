@@ -14,7 +14,7 @@ curl https://maps.whitebear.io/v1/uy/route -H "Authorization: Bearer $KEY" -H "C
 
 | You bring | The API answers |
 | --- | --- |
-| Your app or your site, and its users | The way between two places, and what each turn says, in four languages |
+| Your app or your site, and its users | The way between two places, with the stops there are on it, and what each turn says, in four languages |
 | The map's look: any library, any style | Addresses, corners, towns and places by what's typed |
 | The voice, the screens, the alerts | What's on the road: cameras, tolls, works, closed streets, stations; and what people report there |
 
@@ -22,7 +22,7 @@ curl https://maps.whitebear.io/v1/uy/route -H "Authorization: Bearer $KEY" -H "C
 
 - [Getting started](#getting-started): [your keys](#your-keys), [who uses them](#who-uses-them), [a key in a page](#a-key-in-a-page), [passes](#passes), [with your agent](#with-your-agent), [a page that works](#a-page-that-works), [how things are said](#how-things-are-said)
 - [Addresses](#addresses)
-- [A route](#a-route): [its turns](#its-turns), [following it](#following-it)
+- [A route](#a-route): [its turns](#its-turns), [stops](#stops), [following it](#following-it)
 - [What's around](#whats-around)
 - [What's on the way](#whats-on-the-way)
 - [What's on the road](#whats-on-the-road): each kind and its fields
@@ -148,7 +148,7 @@ Its map is [MapLibre](https://maplibre.org) with [OpenFreeMap](https://openfreem
 | Query | |
 | --- | --- |
 | `q` | What was typed, 120 characters at most. It needs a word of three letters |
-| `near` | `lat,lon`: the street nearby comes before its namesake in another town. Optional |
+| `near` | `lat,lon`: the street nearby comes before its namesake in another town. Say it whenever you know where the person is: without it, `avenida rivera` finds the city of Rivera first |
 | `limit` | 1 to 20; 8 unless you say |
 
 ```json
@@ -161,9 +161,9 @@ Its map is [MapLibre](https://maplibre.org) with [OpenFreeMap](https://openfreem
 }
 ```
 
-It finds a door (`Bulevar Artigas 1825`), a corner (`Canelones y Ejido`), a kilometer of a road (`Ruta 5 km 81,5`), a street, a town and a place, with or without accents, whole or half typed. Ask as it's typed, a quarter of a second after the last letter.
+It finds a door (`Bulevar Artigas 1825`), a corner (`Canelones y Ejido`), a kilometer of a road (`Ruta 1 km 80`), a street, a town and a place, with or without accents, whole or half typed. Ask as it's typed, a quarter of a second after the last letter.
 
-`kind` is `address`, `corner`, `street`, `town` or `place`. `exact` is `false` when the door asked for isn't known and this is the nearest one on its street: show its own `text`, which has its number. `town` is the second line: `Trinidad, Flores`. Nothing found is an empty list, not an error.
+`kind` is `address`, `corner`, `street`, `town` or `place`. `exact` is `false` when the door asked for isn't known and this is the nearest one on its street: show its own `text`, which has its number. So it is with a kilometer, up to five away: some roads have theirs known every ten. With no door near the one asked for, it's the `street` alone. `town` is the second line: `Trinidad, Flores`. Nothing found is an empty list, not an error.
 
 ## A route
 
@@ -181,12 +181,17 @@ It finds a door (`Bulevar Artigas 1825`), a corner (`Canelones y Ejido`), a kilo
 | Field | |
 | --- | --- |
 | `from`, `to` | The two places. `from.heading`, the way the car points, 0 to 360 from north, keeps the route from starting with a U-turn. Leave it out when it isn't known: a browser says `null`, an iPhone -1 |
-| `via` | Up to 8 places to go by, in order. No step says when one's reached: look at how far it is. The whole trip is 1,500 km at most, in straight lines; on foot, 50 |
+| `stops` | Up to 8 places to stop at on the way, in their order. The answer says which part goes to each: [stops](#stops) |
+| `order` | `best` puts the `stops` in the order that takes the least time, with `from` and `to` where they are. `given` unless you say |
+| `add` | One more place to stop at, put where it adds the least time. The rest keep their order. It's one of the 8, and it doesn't go with `order` |
+| `via` | Up to 8 places to go by without stopping, in order. No step says when one's reached: look at how far it is. It doesn't go with `stops` |
 | `mode` | `car`, or `foot`. `car` unless you say |
-| `avoid` | A list: `closed`, the streets closed at that moment, and `tolls`. `["closed"]` unless you say |
-| `alternatives` | 0, 1 or 2 other ways, when there are |
+| `avoid` | A list: `closed`, the streets closed at that moment, and `tolls`, gone around however long that takes: from Montevideo to Colonia, 423 km in place of 160. One is gone through only when there's no other way, and it's in `lists`. `["closed"]` unless you say |
+| `alternatives` | 0, 1 or 2 other ways, when there are. By several places there aren't |
 | `language` | `es`, `en`, `pt` or `de`; `es-UY` will do. The region's own unless you say, and for any other |
 | `when` | The moment of the trip, for the streets that will be closed then. Now unless you say |
+
+The whole trip, from each place to the next, is 1,500 km at most in straight lines; on foot, 50.
 
 ```json
 {
@@ -211,7 +216,7 @@ It finds a door (`Bulevar Artigas 1825`), a corner (`Canelones y Ejido`), a kilo
 }
 ```
 
-The best route comes first. When no way is left without a closed street, because the place itself is on one, the route goes through it and its `lists` say so. When there's no way at all, the answer is a 404, `no_route`.
+The best route comes first. When no way is left without a closed street, because the place itself is on one, the route goes through it and its `lists` say so, once it runs along it for 40 meters or so. When there's no way at all, the answer is a 404, `no_route`.
 
 ### Its turns
 
@@ -221,6 +226,44 @@ The best route comes first. When no way is left without a closed street, because
 - `lanes`, from left to right, only where some take the turn and some don't. Their `arrows` are some of `through`, `slight_right`, `right`, `sharp_right`, `merge_to_right`, `slight_left`, `left`, `sharp_left`, `merge_to_left` and `reverse`; none, nothing is painted.
 - `limits` says from which point of `line` each speed limit holds, in km/h; `null`, none known.
 - `lists` is [what's on the way](#whats-on-the-way), already asked for.
+
+### Stops
+
+```json
+{
+  "from": { "lat": -34.91296, "lon": -56.19215, "heading": 290 },
+  "to": { "lat": -34.89828, "lon": -56.1775 },
+  "stops": [{ "lat": -34.90569, "lon": -56.18617 }, { "lat": -34.91025, "lon": -56.18838 }],
+  "order": "best"
+}
+```
+
+It's one question, one call and one route, by all the places. To what any route has it adds its `legs`, one for each place, in the order they're gone to:
+
+```json
+{
+  "meters": 3783,
+  "seconds": 355,
+  "legs": [
+    { "place": "stops.1", "lat": -34.91025, "lon": -56.18838, "meters": 1073, "seconds": 85, "steps": [0, 4] },
+    { "place": "stops.0", "lat": -34.90569, "lon": -56.18617, "meters": 747, "seconds": 77, "steps": [4, 8] },
+    { "place": "to", "lat": -34.89828, "lon": -56.1775, "meters": 1963, "seconds": 193, "steps": [8, 14] }
+  ]
+}
+```
+
+| Field | |
+| --- | --- |
+| `place` | Which one it goes to, by its name in your question: `stops.0`, the first of your `stops`; `add`; or `to` |
+| `lat`, `lon` | Where that place is, as you sent it |
+| `meters`, `seconds` | The leg's own. How long somebody stops isn't counted |
+| `steps` | Which of the route's `steps` are its own, the first and the one after the last: `route.steps.slice(...leg.steps)`. They begin with a `depart` and end with an `arrive` |
+
+- **To add a stop to a trip**, send the ones it has in `stops` and the new one in `add`. If the car is on its way, `from` is where it is, and `stops`, the ones that are left. The `legs` say where it was put. When it's best after `to`, that's where the trip ends, and `to` is a stop before it.
+- **With an empty `stops`** the route has one leg; without `stops` nor `add`, no `legs`.
+- **When there's no way to one of them**, the 404 says which in its `field`: `stops.2`.
+- **What two legs go by** is in `lists` twice, each time with its `meters`.
+- **`order` and `add`** take more work than the rest: of the [routes in a minute](#limits), one with either counts as four. In your plan it's one call.
 
 ### Following it
 
@@ -265,9 +308,9 @@ function next(route, points, here, last = 0) {
 }
 ```
 
-What's in the route's `lists` has its `meters` along the same line: a camera is 300 meters ahead when `item.meters - at` is under 300. Say each once, by its `id`. One that the way goes by twice is there once, at the first.
+What's in the route's `lists` has its `meters` along the same line: a camera is 300 meters ahead when `item.meters - at` is under 300. Say each once, by its `id` and its `meters`. One that the way goes by twice is there once, at the first; with [stops](#stops), once in each leg.
 
-When `off` stays over some 40 meters for a few seconds, the car left the way: ask for another from where it is, with its `heading`. Ask once and wait for the answer, however many positions come meanwhile, and not again in half a minute: a car park may be over 40 meters from any street. It got there when the next step is `arrive` and less than some 25 meters away.
+When `off` stays over some 40 meters for a few seconds, the car left the way: ask for another from where it is, with its `heading` and the `stops` that are left. Ask once and wait for the answer, however many positions come meanwhile, and not again in half a minute: a car park may be over 40 meters from any street. It got there when the next step is `arrive` and less than some 25 meters away: to a stop, or to the end when it's the last step.
 
 ## What's around
 
@@ -489,7 +532,7 @@ An error is a status, a word to act on and a sentence to read, which may change:
 | 403 | `subscription` | It ended, and its days of grace too |
 | 404 | `region` | There's no such region |
 | 404 | `path` | There's nothing at that address |
-| 404 | `no_route` | There's no way between those places |
+| 404 | `no_route` | There's no way between those places. With [stops](#stops), `field` says to which |
 | 404 | `report` | [What's reported](#reporting) isn't there any more: take it off the map |
 | 405 | `method` | A `GET` where there's a `POST`, or the other way round |
 | 408 | `slow` | The body took over ten seconds to come |
@@ -519,6 +562,7 @@ Try again only after a 429, a 500 or a 503, waiting longer each time. A page rea
 | **Ground a day, along lines** | 30,000 squares | 3,000 |
 
 - A minute is any sixty seconds. A day begins at 00:00 UTC. The year is your subscription's, from the day you bought it, or renewed it, to the next.
+- A route with `order` or `add` counts as four of a minute's routes, and as one call everywhere else.
 - **A place** is what a search is about: a text typed in `addresses`, a block in `street`. Asking for it again isn't another one.
 - **Ground** is what the answers show, in squares of about a kilometer: around, the ones `near` and `traffic` look over as far as 5 km, and past that one for every five kilometers; along lines, the ones that the ways of `route` go through, and the line you send to `along`. A square counts once a day, however many of your users see it. Around, the day begins with 12,000, and each call to either adds 30 up to the limit.
 - An app doesn't get near these: in our trials, one whose users drive all over the country runs out of the day's calls first. Going through a whole region in a day to copy it does, and we see it.
@@ -541,7 +585,7 @@ In your panel there's **auto top-up**, that you turn on and off whenever you lik
 ## Versions
 
 - **The API's** is 1.0.0. New fields, kinds and turns come without notice, and move the last two numbers. What would break something you have moves the first, which is the one in the address, `/v1/`: told 60 days before, with both answering meanwhile.
-- **The data's** is `version` in every answer, the day of its data: `20261221`. There's a new one every week, and nothing to do about it.
+- **The data's** is `version` in every answer, the day of its data: `20261221`; or `20261221-2`, the second of a day. There's a new one every week, and nothing to do about it.
 
 ## Credits you show
 

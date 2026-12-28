@@ -1,6 +1,6 @@
 ---
 name: direct-maps
-description: Put navigation for Uruguay in an app, a site or a server with the direct-maps API (maps.whitebear.io), addresses and places as they're typed, routes with turns, lanes and speed limits that go around closed streets, and the speed cameras, tolls, street markets, roadworks, fuel stations and chargers on the way. iPhone, Android, web and any backend, over HTTP, nothing to install. Use when the user needs routing, turn by turn navigation, geocoding or autocomplete of Uruguayan addresses, or road alerts in Uruguay. It takes a key, which comes with a subscription.
+description: Put navigation for Uruguay in an app, a site or a server with the direct-maps API (maps.whitebear.io), addresses and places as they're typed, routes with stops, turns, lanes and speed limits that go around closed streets, and the speed cameras, tolls, street markets, roadworks, fuel stations and chargers on the way. iPhone, Android, web and any backend, over HTTP, nothing to install. Use when the user needs routing, turn by turn navigation, geocoding or autocomplete of Uruguayan addresses, or road alerts in Uruguay. It takes a key, which comes with a subscription.
 ---
 
 # direct-maps
@@ -8,7 +8,7 @@ description: Put navigation for Uruguay in an app, a site or a server with the d
 An HTTP API, JSON in and out: `https://maps.whitebear.io/v1/uy`. The whole manual is [references/api.md](references/api.md)
 (and https://whitebear.io/en/tools/direct-maps/docs): read the section you need there before writing code. There are three
 files to copy instead of writing them again: [examples/ios.swift](examples/ios.swift), [examples/android.kt](examples/android.kt)
-and [examples/web.html](examples/web.html), a whole navigation page: search, route, driving, cameras ahead, reports and another way.
+and [examples/web.html](examples/web.html), a whole navigation page: search, route, stops, driving, cameras ahead, reports and another way.
 
 ## First, the key
 
@@ -42,8 +42,8 @@ the route for a server. The page uses it as its key; a 401 with `error: "pass"` 
 
 | | |
 | --- | --- |
-| `GET /addresses?q=&near=` | What's typed, made a place: a door, a corner (`Canelones y Ejido`), a kilometer (`Ruta 5 km 81`), a town |
-| `POST /route` | `{ from, to, via?, avoid?, alternatives?, language, when? }`: the line, its steps with the sentence to show or say, lanes, limits, and what's on the way in `lists` |
+| `GET /addresses?q=&near=` | What's typed, made a place: a door, a corner (`Canelones y Ejido`), a kilometer (`Ruta 1 km 80`), a town |
+| `POST /route` | `{ from, to, stops?, order?, add?, via?, avoid?, alternatives?, language, when? }`: the line, its steps with the sentence to show or say, lanes, limits, and what's on the way in `lists`; with stops, its `legs` |
 | `GET /near?at=&radius=&kinds=` | What's round a point: `radar` (speed cameras), `toll`, `closed` (streets), `works`, `fuel`, `charger` |
 | `POST /along` | The same along a line the app already has: `{ line, kinds?, when? }` |
 | `GET /reports?at=&radius=` | What people on the road say is there right now: `police`, `mobileCamera`, `accident`, `hazard`, `closure`, `works`. `near` doesn't have it |
@@ -67,12 +67,17 @@ A place in a query is `lat,lon`, latitude first: `at=-34.9058,-56.1913`. In a bo
    `take` on the ones to be in.
 4. **Another way only when it left this one:** more than 40 m `off` for a few seconds. One call, with the new `heading`, and
    none more until it answers nor in the next half a minute: a car park may be over 40 m from any street. It got there when the next
-   step is `arrive` and under some 25 m away: stop following. A stop in `via` has no step of its own: look at how far its place is.
-5. **Alerts** are in the route's `lists`, with every kind together: take `kind === "radar"`, and warn once when `item.meters - at` is under
+   step is `arrive` and under some 25 m away: stop following. A place in `via` has no step of its own: look at how far it is.
+5. **Stops.** Up to 8 places in `stops`, in one question and one route. Each has its leg in `legs`, in the order they're gone to: `place` says
+   which, by its name in the question (`stops.0`, `add`, `to`), and `steps`, its part of the route's. For a delivery round, `order: "best"`.
+   To add one to a trip, the ones it has in `stops` and the new one in `add`: it's put where it takes the least time, that may be after `to`;
+   take the trip's places from `legs` from then on. Every leg ends with an `arrive`: only the last one of the route ends the trip. When another
+   way is asked for, send the stops that are left. A 404 `no_route` says in `field` which one nobody gets to.
+6. **Alerts** are in the route's `lists`, with every kind together: take `kind === "radar"`, and warn once when `item.meters - at` is under
    300. Two lists may have the same camera, each as its source knows it: of two within 75 m, one alert, from the one that says its
    `limit`. Which way a camera looks isn't said: on a road of two ways it comes in both; and one the way
-   goes by twice is there once, at the first. Only the streets that are closed then are there.
-6. **Reports**, if the app shows them: ask every minute or two while driving. One with `confirmed: false` was said by one person: show it
+   goes by twice is there once, at the first, or once in each leg. Only the streets that are closed then are there.
+7. **Reports**, if the app shows them: ask every minute or two while driving. One with `confirmed: false` was said by one person: show it
    apart, and don't say it out loud. `seen` is when somebody last said so, to the minute; `until`, when it goes by itself. To report, one
    touch: `once` is a new random id for each touch; when no answer comes, send the same again, with the same id and the place of the touch.
    A 201 is a new one; a 200, one there was within 50 m, that yours confirms when it's somebody else's. Nobody takes theirs back alone:
@@ -80,8 +85,8 @@ A place in a query is `lat,lon`, latitude first: `at=-34.9058,-56.1913`. In a bo
    yourself**: the list is kept 30 seconds. Ask «is it still there?» only of who has just gone by it. Each person counts by their network,
    so let the phone or the page ask, not the server: 10 reports an hour each, then a 429 `reports`. While building, what the test key reports
    is seen by that key alone, and never comes `confirmed`: one computer is one person.
-7. **The map.** The API draws none: MapLibre with OpenFreeMap is free and is what the web example uses.
-8. **Around the map**, `near` when it stops moving, and never while driving: a map that follows the car stops all the time. What
+8. **The map.** The API draws none: MapLibre with OpenFreeMap is free and is what the web example uses.
+9. **Around the map**, `near` when it stops moving, and never while driving: a map that follows the car stops all the time. What
    `Cache-Control` lets be kept isn't asked again.
 
 ## Rules
