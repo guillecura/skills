@@ -261,7 +261,7 @@ It's one question, one call and one route, by all the places. To what any route 
 
 - **To add a stop to a trip**, send the ones it has in `stops` and the new one in `add`. If the car is on its way, `from` is where it is, and `stops`, the ones that are left. The `legs` say where it was put. When it's best after `to`, that's where the trip ends, and `to` is a stop before it.
 - **With an empty `stops`** the route has one leg; without `stops` nor `add`, no `legs`.
-- **When there's no way to one of them**, the 404 says which in its `field`: `stops.2`.
+- **When there's no way to one of them**, the 404 says which in its `field`, when it can be told: `stops.2`.
 - **What two legs go by** is in `lists` twice, each time with its `meters`.
 - **`order` and `add`** take more work than the rest: of the [routes in a minute](#limits), one with either counts as four. In your plan it's one call.
 
