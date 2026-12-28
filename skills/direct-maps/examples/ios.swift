@@ -4,6 +4,7 @@
 //     let found = try await maps.addresses("Terminal Tres Cruces", near: here).results
 //     let way = try await maps.route(from: here, to: found[0].place, heading: location.course)
 //     let next = way.next(from: location.coordinate)
+//     let longer = try await maps.route(from: here, to: found[0].place, stops: stops, add: another)   // `legs` say where it goes
 import CoreLocation
 import Foundation
 
@@ -60,14 +61,27 @@ struct Maps: Sendable {
         return answer.lists
     }
 
-    /// `heading`: the way the car points, so the route doesn't start with a U-turn. A negative one isn't known.
-    func route(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, heading: Double? = nil) async throws -> Route {
-        struct Place: Encodable { let lat: Double, lon: Double, heading: Double? }
-        struct Question: Encodable { let from: Place, to: Place, language: String }
+    /// `heading`: the way the car points, so the route doesn't start with a U-turn. A negative one isn't known. `stops`: up to 8 places to stop
+    /// at, in their order or, with `best`, in the one that takes the least time. `add`, without `best`: one more of them, put where it adds the
+    /// least. The route's `legs` say how they ended up.
+    func route(
+        from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, heading: Double? = nil,
+        stops: [CLLocationCoordinate2D] = [], best: Bool = false, add: CLLocationCoordinate2D? = nil
+    ) async throws -> Route {
+        struct Place: Encodable {
+            let lat: Double, lon: Double, heading: Double?
+
+            init(_ place: CLLocationCoordinate2D, heading: Double? = nil) {
+                lat = place.latitude
+                lon = place.longitude
+                self.heading = heading
+            }
+        }
+        struct Question: Encodable { let from: Place, to: Place, stops: [Place], order: String?, add: Place?, language: String }
         struct Answer: Decodable { let routes: [Route], credits: [Credit] }
         let question = Question(
-            from: Place(lat: from.latitude, lon: from.longitude, heading: heading.flatMap { $0 >= 0 ? $0 : nil }),
-            to: Place(lat: to.latitude, lon: to.longitude, heading: nil), language: Locale.preferredLanguages.first ?? "es")
+            from: Place(from, heading: heading.flatMap { $0 >= 0 ? $0 : nil }), to: Place(to), stops: stops.map { Place($0) }, order: best ? "best" : nil,
+            add: add.map { Place($0) }, language: Locale.preferredLanguages.first ?? "es")
         let answer: Answer = try await post("route", question)
         var way = answer.routes[0]
         way.credits = answer.credits
@@ -130,13 +144,19 @@ struct Maps: Sendable {
         struct Lane: Decodable, Sendable { let arrows: [String], take: Bool }
         struct Step: Decodable, Sendable { let at: Int, turn: String, text: String, street: String?, meters: Double, seconds: Double, exit: Int?, lanes: [Lane]? }
 
+        /// The part that goes to one of its places: `place`, which, by its name in the question: `stops.0`, the first of them, `add` or `to`.
+        /// `steps`, its own among the route's: the first, and the one after the last. The last one is an `arrive`.
+        struct Leg: Decodable, Sendable { let place: String, lat: Double, lon: Double, meters: Double, seconds: Double, steps: [Int] }
+
         let meters: Double, seconds: Double, steps: [Step], lists: [List]
+        /// One for each place, in the order it goes to them. The last one is where it ends.
+        let legs: [Leg]
         /// The way itself, for your map.
         let points: [CLLocationCoordinate2D]
         /// Whose the way is; each of its lists has its own besides.
         var credits: [Credit] = []
 
-        private enum CodingKeys: String, CodingKey { case meters, seconds, line, steps, lists }
+        private enum CodingKeys: String, CodingKey { case meters, seconds, line, steps, lists, legs }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -144,6 +164,7 @@ struct Maps: Sendable {
             seconds = try c.decode(Double.self, forKey: .seconds)
             steps = try c.decode([Step].self, forKey: .steps)
             lists = try c.decode([List].self, forKey: .lists)
+            legs = try c.decode([Leg].self, forKey: .legs)
             points = Maps.points(try c.decode(String.self, forKey: .line))
         }
 
@@ -166,6 +187,11 @@ struct Maps: Sendable {
             if near.off < 40 { best = near }
             let step = steps.first { along[$0.at] > best.at + 5 }
             return (step, step.map { along[$0.at] - best.at } ?? 0, best.off, best.at)
+        }
+
+        /// The places it hasn't got to, by the next step, in their order: what another way is asked with, the last as `to` and the rest as `stops`.
+        func left(from step: Step) -> [CLLocationCoordinate2D] {
+            legs.filter { steps[$0.steps[1] - 1].at >= step.at }.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
         }
     }
 

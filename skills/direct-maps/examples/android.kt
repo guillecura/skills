@@ -5,6 +5,7 @@
 //     val found = maps.addresses("Terminal Tres Cruces", near = here).results
 //     val way = maps.route(from = here, to = found[0].place, heading = location.bearing)
 //     val next = way.next(here)
+//     val longer = maps.route(from = here, to = found[0].place, stops = stops, add = another)   // its legs say where it goes
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,11 +56,22 @@ class Maps(context: Context, private val key: String) {
         val at: Int, val turn: String, val text: String, val street: String?, val meters: Double, val seconds: Double, val exit: Int?, val lanes: List<Lane>,
     )
 
+    /**
+     * The part that goes to one of its places, [to]. [place], which, by its name in the question: stops.0, the first of them, add or to.
+     * [steps], its own among the route's: the last one is an arrive.
+     */
+    data class Leg(val place: String, val to: Place, val meters: Double, val seconds: Double, val steps: IntRange)
+
     /** The next turn and how many meters to it, how far the car is from the way, and how far along it. */
     data class Next(val step: Step?, val meters: Double, val off: Double, val at: Double)
 
-    /** [credits], whose the way is; each of its lists has its own besides. */
-    data class Route(val meters: Double, val seconds: Double, val points: List<Place>, val steps: List<Step>, val lists: List<Listed>, val credits: List<Credit>) {
+    /** [credits], whose the way is; each of its lists has its own besides. [legs], one for each place, in the order it goes to them; it ends in the last. */
+    data class Route(
+        val meters: Double, val seconds: Double, val points: List<Place>, val steps: List<Step>, val legs: List<Leg>, val lists: List<Listed>, val credits: List<Credit>,
+    ) {
+        /** The places it hasn't got to, by the next step, in their order: what another way is asked with, the last as to and the rest as stops. */
+        fun left(step: Step): List<Place> = legs.filter { steps[it.steps.last].at >= step.at }.map { it.to }
+
         /**
          * When [Next.off] stays over some 40 m for a few seconds, ask for another route. [last] is the [Next.at] it answered before.
          * A camera of [lists] is ahead by its meters less [Next.at].
@@ -120,12 +132,19 @@ class Maps(context: Context, private val key: String) {
     fun around(place: Place, meters: Int = 5_000, kinds: String = "radar,toll,closed,works"): List<Listed> =
         lists(ask("near?at=${place.lat},${place.lon}&radius=$meters&kinds=$kinds"))
 
-    /** [heading]: the way the car points, so the route doesn't start with a U-turn. */
-    fun route(from: Place, to: Place, heading: Float? = null): Route {
+    /**
+     * [heading]: the way the car points, so the route doesn't start with a U-turn. [stops]: up to 8 places to stop at, in their order or, with
+     * [best], in the one that takes the least time. [add], without [best]: one more of them, put where it adds the least. The route's legs say
+     * how they ended up.
+     */
+    fun route(from: Place, to: Place, heading: Float? = null, stops: List<Place> = emptyList(), best: Boolean = false, add: Place? = null): Route {
         val question = JSONObject()
-            .put("from", JSONObject().put("lat", from.lat).put("lon", from.lon).apply { if (heading != null) put("heading", heading.toDouble()) })
-            .put("to", JSONObject().put("lat", to.lat).put("lon", to.lon))
+            .put("from", json(from).apply { if (heading != null) put("heading", heading.toDouble()) })
+            .put("to", json(to))
+            .put("stops", JSONArray(stops.map { json(it) }))
             .put("language", Locale.getDefault().toLanguageTag())
+        if (best) question.put("order", "best")
+        if (add != null) question.put("add", json(add))
         val said = ask("route", question)
         val way = said.getJSONArray("routes").getJSONObject(0)
         return Route(
@@ -133,6 +152,10 @@ class Maps(context: Context, private val key: String) {
             way.getJSONArray("steps").map { s ->
                 val lanes = s.optJSONArray("lanes")?.map { l -> Lane(l.getJSONArray("arrows").let { a -> List(a.length()) { a.getString(it) } }, l.getBoolean("take")) }
                 Step(s.getInt("at"), s.getString("turn"), s.getString("text"), s.text("street"), s.getDouble("meters"), s.getDouble("seconds"), s.whole("exit"), lanes.orEmpty())
+            },
+            way.getJSONArray("legs").map { l ->
+                val its = l.getJSONArray("steps")
+                Leg(l.getString("place"), l.place(), l.getDouble("meters"), l.getDouble("seconds"), its.getInt(0) until its.getInt(1))
             },
             lists(way), credits(said),
         )
@@ -147,10 +170,12 @@ class Maps(context: Context, private val key: String) {
      * again with the same one and the same place.
      */
     fun report(kind: String, at: Place, once: String): Report =
-        report(ask("reports", JSONObject().put("kind", kind).put("at", JSONObject().put("lat", at.lat).put("lon", at.lon)).put("once", once)).getJSONObject("report"))
+        report(ask("reports", JSONObject().put("kind", kind).put("at", json(at)).put("once", once)).getJSONObject("report"))
 
     /** Whether one is still there, by whoever has just gone by it. */
     fun still(report: String, there: Boolean): Report = report(ask("reports", JSONObject().put("report", report).put("there", there)).getJSONObject("report"))
+
+    private fun json(place: Place) = JSONObject().put("lat", place.lat).put("lon", place.lon)
 
     private fun ask(path: String, body: JSONObject? = null): JSONObject {
         val connection = URL("$base/$path").openConnection() as HttpURLConnection

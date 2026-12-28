@@ -636,6 +636,7 @@ let maps = Maps(key: "dm_live_your_key")                   // the app's bundle i
 let found = try await maps.addresses("Terminal Tres Cruces", near: here).results
 let way = try await maps.route(from: here, to: found[0].place, heading: course)
 let next = way.next(from: here)                            // the step, and how many meters to it
+let longer = try await maps.route(from: here, to: found[0].place, heading: course, stops: stops, add: another)   // its legs
 ```
 
 ### Android
@@ -647,6 +648,7 @@ val maps = Maps(context, key = "dm_live_your_key")         // the app's package 
 val found = maps.addresses("Terminal Tres Cruces", near = here).results
 val way = maps.route(from = here, to = found[0].place, heading = bearing)
 val next = way.next(here)                                  // the step, and how many meters to it
+val longer = maps.route(from = here, to = found[0].place, heading = bearing, stops = stops, add = another)       // its legs
 ```
 
 ## What to count on

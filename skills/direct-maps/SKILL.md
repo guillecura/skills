@@ -29,7 +29,7 @@ project's environment as `DIRECT_MAPS_KEY`.
 
 | | |
 | --- | --- |
-| **An iPhone or Android app** | From the app itself. Copy the example: it sends `X-App-Id` with the bundle or package id, and has the types, the errors and `next()`, how far to the next turn. In another stack (Flutter, React Native) send that header yourself: without it the owner sees the networks of their users in place of the app |
+| **An iPhone or Android app** | From the app itself. Copy the example: it sends `X-App-Id` with the bundle or package id, and has the types, the errors, `next()`, how far to the next turn, and `left()`, the stops it hasn't got to. In another stack (Flutter, React Native) send that header yourself: without it the owner sees the networks of their users in place of the app |
 | **A page** | From the browser. The key is there for whoever looks: fine to build with, at `localhost`, where your own little server puts it in the page from the environment. On a real site with a server, the key stays in the server's environment and each user's page gets a pass (below) |
 | **A server** | With the key alone. For what isn't in front of somebody: an ETA, a delivery's order, addresses in bulk of the user's own |
 
